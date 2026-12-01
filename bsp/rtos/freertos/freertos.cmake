@@ -96,7 +96,6 @@ add_library(keel_rtos OBJECT
 target_link_libraries(keel_rtos
     PUBLIC
         freertos_kernel
-        keel_hal
         keel_core
     PRIVATE
         project_warnings

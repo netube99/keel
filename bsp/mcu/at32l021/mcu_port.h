@@ -2,25 +2,13 @@
 #define BSP_MCU_AT32L021_PORT_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "at32l021.h"
-#include "core/ringbuf.h"
-#include "hal/gpio.h"
-#include "hal/uart.h"
+#include "core/err.h"
+#include "core/types.h"
 
-struct hal_gpio_dev
-{
-    gpio_type *port;
-    uint16_t pin;
-    crm_periph_clock_type crm_clk;
-    gpio_mode_type mode;
-    gpio_pull_type pull;
-    gpio_output_type out_type;
-    gpio_drive_type drive;
-    bool initial_high;
-};
-
-struct hal_uart_dev
+typedef struct
 {
     usart_type *usart;
     crm_periph_clock_type usart_clk;
@@ -34,13 +22,7 @@ struct hal_uart_dev
     gpio_pins_source_type rx_pin_source;
     gpio_mux_sel_type rx_mux;
     crm_periph_clock_type rx_gpio_clk;
-    ringbuf_t *rx_rb;
-};
-
-/**
- * @brief Feed incoming UART RX bytes into @p dev->rx_rb from the USART ISR.
- */
-void at32l021_uart_rx_isr(const hal_uart_dev_t *dev);
+} at32l021_uart_cfg_t;
 
 typedef enum
 {
@@ -54,5 +36,23 @@ typedef enum
  */
 CORE_NODISCARD keel_err_t
 at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src);
+
+/**
+ * @brief Initialize the 1 kHz SysTick monotonic timebase backing osal_port_tick_ms().
+ */
+CORE_NODISCARD keel_err_t at32l021_port_time_init(void);
+
+/**
+ * @brief Initialize an AT32L021 USART peripheral for polling diagnostic TX/RX.
+ */
+CORE_NODISCARD keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg,
+                                             uint32_t baudrate);
+
+/**
+ * @brief Synchronously transmit @p len bytes over an AT32L021 USART with timeout.
+ */
+CORE_NODISCARD keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg,
+                                              const uint8_t *data, size_t len,
+                                              uint32_t timeout_ms);
 
 #endif /* BSP_MCU_AT32L021_PORT_H */

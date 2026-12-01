@@ -9,7 +9,6 @@ target_link_libraries(keel_unit_tests
         ${BOARD_RTOS_LIBS}
         keel_middleware
         keel_drivers
-        keel_hal
         keel_core
 )
 

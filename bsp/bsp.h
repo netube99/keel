@@ -43,9 +43,9 @@ CORE_NODISCARD keel_err_t bsp_stage2_diag_init(void);
 CORE_NODISCARD keel_err_t bsp_stage3_device_init(void);
 
 /**
- * @brief Return the primary heartbeat LED descriptor (valid after Stage 3).
+ * @brief Return the primary heartbeat LED instance (valid after Stage 3).
  */
-const drv_led_cfg_t *bsp_heartbeat_led(void);
+drv_led_t *bsp_heartbeat_led(void);
 
 /**
  * @brief Return a human-readable description of the active system clock source.

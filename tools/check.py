@@ -16,13 +16,12 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
-SELF_DIRS = ("app", "middleware", "core", "hal", "drivers", "bsp", "tests")
-ARCH_ISOLATED_DIRS = ("app", "middleware", "core", "hal", "drivers")
+SELF_DIRS = ("app", "middleware", "core", "drivers", "bsp", "tests")
+ARCH_ISOLATED_DIRS = ("app", "middleware", "core", "drivers")
 TIDY_DIRS = (
     "app",
     "middleware",
     "core",
-    "hal",
     "drivers",
     "bsp/mcu/host",
     "bsp/boards/host_sim",
@@ -50,7 +49,7 @@ FORBIDDEN_HEADER_PATTERNS = (
     re.compile(r"^irq\.h$"),
 )
 
-# Native FreeRTOS headers: ALWAYS forbidden in Zone A (core/, hal/, drivers/,
+# Native FreeRTOS headers: ALWAYS forbidden in Zone A (core/, drivers/,
 # portable middleware/). Allowed in Zone B (app/ and opt-in middleware/rtos/)
 # only when the project includes bsp/rtos/freertos.
 FREERTOS_HEADER_PATTERNS = (
@@ -65,13 +64,6 @@ FREERTOS_HEADER_PATTERNS = (
 
 LAYER_FORBIDDEN_INCLUDES: dict[str, tuple[re.Pattern[str], ...]] = {
     "core": (
-        re.compile(r"^app/"),
-        re.compile(r"^middleware/"),
-        re.compile(r"^drivers/"),
-        re.compile(r"^hal/"),
-        re.compile(r"^bsp/"),
-    ),
-    "hal": (
         re.compile(r"^app/"),
         re.compile(r"^middleware/"),
         re.compile(r"^drivers/"),
@@ -267,8 +259,8 @@ def check_arch_boundaries() -> int:
         text = path.read_text(encoding="utf-8", errors="replace")
         for match in FORBIDDEN_INCLUDE_RE.finditer(text):
             inc = match.group(1)
-            # hal/osal.c is allowed to include hal/osal_port.h
-            if inc == "hal/osal_port.h" and top_layer == "hal":
+            # core/osal.c is allowed to include core/osal_port.h
+            if inc == "core/osal_port.h" and rel_posix == "core/osal.c":
                 continue
             for pat in (*FORBIDDEN_HEADER_PATTERNS, *rtos_patterns, *layer_patterns):
                 if pat.search(inc):

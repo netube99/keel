@@ -26,11 +26,18 @@ include("${CMAKE_SOURCE_DIR}/cmake/firmware_artifacts.cmake")
 
 include("${BOARD_CMAKE}")
 
-add_library(keel_core STATIC
+set(KEEL_CORE_SRCS
     core/assert.c
     core/fw_info.c
     core/log.c
     core/ringbuf.c
+)
+if(KEEL_OSAL_BACKEND STREQUAL "baremetal")
+    list(APPEND KEEL_CORE_SRCS core/osal.c)
+endif()
+
+add_library(keel_core STATIC
+    ${KEEL_CORE_SRCS}
 )
 add_dependencies(keel_core fw_meta_update)
 target_include_directories(keel_core
@@ -43,31 +50,12 @@ target_link_libraries(keel_core
         project_warnings
 )
 
-if(KEEL_OSAL_BACKEND STREQUAL "baremetal")
-    add_library(keel_hal STATIC
-        hal/osal.c
-    )
-    target_link_libraries(keel_hal
-        PUBLIC
-            keel_core
-        PRIVATE
-            project_warnings
-    )
-else()
-    add_library(keel_hal INTERFACE)
-    target_link_libraries(keel_hal
-        INTERFACE
-            keel_core
-    )
-endif()
-
-# Zone A (OS-agnostic): core, hal, drivers, portable middleware never link freertos_kernel
+# Zone A (OS-agnostic): core, drivers, portable middleware never link freertos_kernel
 add_library(keel_drivers STATIC
     drivers/led.c
 )
 target_link_libraries(keel_drivers
     PUBLIC
-        keel_hal
         keel_core
     PRIVATE
         project_warnings
@@ -79,7 +67,6 @@ add_library(keel_middleware STATIC
 target_link_libraries(keel_middleware
     PUBLIC
         keel_drivers
-        keel_hal
         keel_core
     PRIVATE
         project_warnings
@@ -99,7 +86,6 @@ target_link_libraries(keel_app
     PUBLIC
         keel_middleware
         keel_drivers
-        keel_hal
         keel_core
     PRIVATE
         project_warnings

@@ -1,6 +1,5 @@
-#include "hal/osal.h"
-#include "hal/osal_port.h"
-#include "hal/time.h"
+#include "core/osal.h"
+#include "core/osal_port.h"
 #include "bsp/bsp.h"
 #include "core/assert.h"
 #include "core/types.h"
@@ -56,7 +55,7 @@ uint32_t osal_get_tick_ms(void)
     {
         return (uint32_t)xTaskGetTickCount();
     }
-    return hal_time_get_ms();
+    return osal_port_tick_ms();
 }
 
 void osal_delay_ms(uint32_t ms)
@@ -72,7 +71,7 @@ void osal_delay_ms(uint32_t ms)
         return;
     }
 
-    hal_time_delay_ms(ms);
+    osal_port_delay_ms(ms);
 }
 
 void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
@@ -91,11 +90,11 @@ void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
     }
 
     {
-        uint32_t now = hal_time_get_ms();
+        uint32_t now = osal_port_tick_ms();
         uint32_t elapsed = (uint32_t)(now - *last_wake_ms);
         if (elapsed < period_ms)
         {
-            hal_time_delay_ms(period_ms - elapsed);
+            osal_port_delay_ms(period_ms - elapsed);
             *last_wake_ms += period_ms;
         }
         else

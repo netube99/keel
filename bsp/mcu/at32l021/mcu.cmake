@@ -43,7 +43,6 @@ target_compile_options(at32l021_sdk PRIVATE -w)
 
 add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
-    ${CMAKE_CURRENT_LIST_DIR}/gpio.c
     ${CMAKE_CURRENT_LIST_DIR}/time.c
     ${CMAKE_CURRENT_LIST_DIR}/uart.c
     ${CMAKE_CURRENT_LIST_DIR}/osal_port.c
@@ -58,7 +57,6 @@ target_include_directories(keel_mcu
 target_link_libraries(keel_mcu
     PUBLIC
         at32l021_sdk
-        keel_hal
         keel_core
     PRIVATE
         project_warnings

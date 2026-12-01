@@ -34,8 +34,8 @@ MINIMAL_APP_MAIN_C = """\
 #include "core/err.h"
 #include "core/fw_info.h"
 #include "core/log.h"
+#include "core/osal.h"
 #include "core/types.h"
-#include "hal/osal.h"
 
 #define APP_TAG "app"
 #define APP_LOOP_PERIOD_MS 500u

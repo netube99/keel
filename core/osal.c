@@ -1,6 +1,5 @@
-#include "hal/osal.h"
-#include "hal/osal_port.h"
-#include "hal/time.h"
+#include "core/osal.h"
+#include "core/osal_port.h"
 #include "core/assert.h"
 
 #include <stddef.h>
@@ -27,12 +26,12 @@ void osal_irq_restore(uint32_t state)
 
 uint32_t osal_get_tick_ms(void)
 {
-    return hal_time_get_ms();
+    return osal_port_tick_ms();
 }
 
 void osal_delay_ms(uint32_t ms)
 {
-    hal_time_delay_ms(ms);
+    osal_port_delay_ms(ms);
 }
 
 void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
@@ -45,12 +44,12 @@ void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
         return;
     }
 
-    now = hal_time_get_ms();
+    now = osal_port_tick_ms();
     elapsed = (uint32_t)(now - *last_wake_ms);
 
     if (elapsed < period_ms)
     {
-        hal_time_delay_ms(period_ms - elapsed);
+        osal_port_delay_ms(period_ms - elapsed);
         *last_wake_ms += period_ms;
     }
     else
@@ -129,7 +128,7 @@ keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
     }
 
     bs = (baremetal_sem_t *)sem->handle;
-    start_ms = hal_time_get_ms();
+    start_ms = osal_port_tick_ms();
 
     for (;;)
     {
@@ -144,7 +143,7 @@ keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
 
         if ((timeout_ms == 0u) ||
             ((timeout_ms != OSAL_WAIT_FOREVER) &&
-             ((uint32_t)(hal_time_get_ms() - start_ms) >= timeout_ms)))
+             ((uint32_t)(osal_port_tick_ms() - start_ms) >= timeout_ms)))
         {
             return KEEL_ERR_TIMEOUT;
         }

@@ -1,65 +1,82 @@
 #include "bsp/bsp.h"
 #include "board_rev_cfg.h"
 #include "core/log.h"
-#include "hal/time.h"
+#include "core/osal.h"
 #include "host_port.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
-static const hal_uart_dev_t g_diag_uart = {
-    .id = 0u,
-    .name = "stdout",
-};
+typedef struct
+{
+    const char *name;
+    uint32_t pin_id;
+    bool level_high;
+} host_led_state_t;
 
-static const hal_gpio_dev_t g_hb_gpio = {
+static host_led_state_t g_hb_led_state = {
     .name = "HB_LED",
     .pin_id = BOARD_HB_LED_PIN_ID,
-    .initial_high = false,
+    .level_high = false,
 };
 
-static const hal_gpio_dev_t g_status_gpio = {
+static host_led_state_t g_status_led_state = {
     .name = "STATUS_LED",
     .pin_id = BOARD_STATUS_LED_PIN_ID,
-    .initial_high = false,
+    .level_high = false,
 };
 
-static const drv_led_cfg_t g_hb_led = {
-    .gpio = &g_hb_gpio,
-    .active_low = false,
+static keel_err_t host_led_write(void *ctx, bool level_high)
+{
+    host_led_state_t *st = (host_led_state_t *)ctx;
+
+    if (st == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    st->level_high = level_high;
+    return KEEL_OK;
+}
+
+static const drv_led_ops_t g_host_led_ops = {
+    .init = NULL,
+    .write = host_led_write,
+    .toggle = NULL,
 };
 
-static const drv_led_cfg_t g_status_led = {
-    .gpio = &g_status_gpio,
+static drv_led_t g_hb_led = {
+    .ops = &g_host_led_ops,
+    .ctx = &g_hb_led_state,
     .active_low = false,
+    .is_on = false,
+};
+
+static drv_led_t g_status_led = {
+    .ops = &g_host_led_ops,
+    .ctx = &g_status_led_state,
+    .active_low = false,
+    .is_on = false,
 };
 
 keel_err_t bsp_stage1_early_init(void)
 {
-    return hal_time_init();
+    return host_time_init();
 }
 
-static void board_log_uart_sink(const char *data, size_t len, const void *ctx)
+static void host_log_stdout_sink(const char *data, size_t len, const void *ctx)
 {
-    const hal_uart_dev_t *uart = (const hal_uart_dev_t *)ctx;
-    if (uart != NULL)
+    UNUSED(ctx);
+    if ((data != NULL) && (len > 0u))
     {
-        if (hal_uart_write(uart, (const uint8_t *)data, len, 100u) != KEEL_OK)
-        {
-            return;
-        }
+        (void)fwrite(data, 1u, len, stdout);
+        (void)fflush(stdout);
     }
 }
 
 keel_err_t bsp_stage2_diag_init(void)
 {
-    keel_err_t err = hal_uart_init(&g_diag_uart, BOARD_DIAG_UART_BAUDRATE);
-    if (err != KEEL_OK)
-    {
-        return err;
-    }
-
-    log_init(board_log_uart_sink, &g_diag_uart, hal_time_get_ms);
+    log_init(host_log_stdout_sink, NULL, osal_get_tick_ms);
     log_set_level(LOG_LEVEL_INFO);
     return KEEL_OK;
 }
@@ -81,7 +98,7 @@ keel_err_t bsp_stage3_device_init(void)
     return drv_led_set(&g_status_led, true);
 }
 
-const drv_led_cfg_t *bsp_heartbeat_led(void)
+drv_led_t *bsp_heartbeat_led(void)
 {
     return &g_hb_led;
 }

@@ -3,23 +3,13 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "core/ringbuf.h"
-#include "hal/gpio.h"
-#include "hal/uart.h"
+#include "core/err.h"
+#include "core/types.h"
 
-struct hal_gpio_dev
-{
-    const char *name;
-    uint32_t pin_id;
-    bool initial_high;
-};
-
-struct hal_uart_dev
-{
-    uint32_t id;
-    const char *name;
-    ringbuf_t *rx_rb;
-};
+/**
+ * @brief Initialize the host monotonic clock backing osal_port_tick_ms().
+ */
+CORE_NODISCARD keel_err_t host_time_init(void);
 
 /**
  * @brief Enable or disable deterministic fake-tick mode for host unit tests.

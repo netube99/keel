@@ -1,5 +1,5 @@
 #include "at32l021.h"
-#include "hal/osal_port.h"
+#include "core/osal_port.h"
 
 uint32_t osal_port_irq_save(void)
 {

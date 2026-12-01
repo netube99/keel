@@ -6,7 +6,7 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 
 ### Modules & Headers
 - Every `.h` file must use `#ifndef <MODULE>_<FILE>_H` / `#define <MODULE>_<FILE>_H` / `#endif /* <MODULE>_<FILE>_H */` include guards.
-- `#include` order is preserved (`SortIncludes: Never`); platform-independent layers (`app/`, `middleware/`, `core/`, `hal/`, `drivers/`) must never include vendor SDK, RTOS, or concrete `bsp/mcu/` / `bsp/boards/` / `bsp/rtos/` headers.
+- `#include` order is preserved (`SortIncludes: Never`); hardware-isolated layers (`app/`, `middleware/`, `core/`, `drivers/`) must never include vendor SDK or concrete `bsp/mcu/` / `bsp/boards/` / `bsp/rtos/` headers (and Zone A layers `core/`, `drivers/`, portable `middleware/` must never include RTOS headers).
 - Public headers must include `extern "C"` guards for C++ compatibility.
 
 ### Data Types & Bitwise Operations
@@ -17,10 +17,10 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 ### Naming Conventions
 | Entity | Convention | Example |
 | :--- | :--- | :--- |
-| Functions & local variables | `lower_case` | `hal_gpio_write`, `cycle_count` |
+| Functions & local variables | `lower_case` | `drv_led_set`, `cycle_count` |
 | Global / file-scope variables | `g_` + `lower_case` | `g_fw_info`, `g_write_fn` |
-| `typedef` types | `lower_case` + `_t` | `keel_err_t`, `hal_gpio_dev_t` |
-| `struct` / `enum` tags | `lower_case` | `struct hal_gpio_dev` |
+| `typedef` types | `lower_case` + `_t` | `keel_err_t`, `drv_led_t` |
+| `struct` / `enum` tags | `lower_case` | `struct ringbuf` |
 | Macros & `enum` constants | `UPPER_CASE` | `KEEL_OK`, `APP_TAG` |
 | Semantic prefixes (review) | `b_` (bool), `p_` (pointer) when helpful | `b_ready`, `p_buf` |
 
@@ -32,14 +32,14 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 
 ## 2. Embedded Reliability Rules (Review & Design)
 
-1. **Bounded Hardware Polling**: Every register/flag wait loop must include a bounded timeout (e.g., `hal_time_get_ms()` or bounded counter) and return `KEEL_ERR_TIMEOUT` on expiry.
+1. **Bounded Hardware Polling**: Every register/flag wait loop must include a bounded timeout (e.g., `osal_get_tick_ms()` / `osal_port_tick_ms()` or bounded counter) and return `KEEL_ERR_TIMEOUT` on expiry.
 2. **No Post-Init Dynamic Memory or Recursion**: Never call `malloc`/`free` or write recursive functions in firmware runtime paths.
 3. **Mandatory Error Handling**: Functions returning `keel_err_t` marked with `CORE_NODISCARD` must have their return value checked by callers.
 
 ## 3. Running Checks Locally
 
 ```bash
-# 1. Auto-format self-written C/H files (app, middleware, core, hal, drivers, bsp, tests)
+# 1. Auto-format self-written C/H files (app, middleware, core, drivers, bsp, tests)
 python3 tools/check.py format
 
 # 2. Read-only format + layered DAG boundary + clang-tidy gate

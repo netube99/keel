@@ -1,5 +1,5 @@
 #include "mcu_port.h"
-#include "hal/time.h"
+#include "core/osal_port.h"
 
 static volatile uint32_t g_tick_ms = 0u;
 
@@ -18,7 +18,7 @@ void SysTick_Handler(void) /* NOLINT(readability-identifier-naming) */
 #endif
 }
 
-keel_err_t hal_time_init(void)
+keel_err_t at32l021_port_time_init(void)
 {
     g_tick_ms = 0u;
     if (SysTick_Config(system_core_clock / 1000u) != 0u)
@@ -28,12 +28,12 @@ keel_err_t hal_time_init(void)
     return KEEL_OK;
 }
 
-uint32_t hal_time_get_ms(void)
+uint32_t osal_port_tick_ms(void)
 {
     return g_tick_ms;
 }
 
-void hal_time_delay_ms(uint32_t ms)
+void osal_port_delay_ms(uint32_t ms)
 {
     uint32_t start = g_tick_ms;
     uint32_t target = (ms < UINT32_MAX) ? (ms + 1u) : UINT32_MAX;
