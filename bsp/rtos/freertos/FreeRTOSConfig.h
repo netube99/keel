@@ -38,7 +38,9 @@ uint32_t bsp_cpu_clock_hz(void);
 #define configSUPPORT_DYNAMIC_ALLOCATION        0
 
 #define configUSE_CO_ROUTINES                   0
+#ifndef configUSE_TIMERS
 #define configUSE_TIMERS                        0
+#endif
 
 #define INCLUDE_vTaskPrioritySet                0
 #define INCLUDE_uxTaskPriorityGet               0

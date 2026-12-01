@@ -33,14 +33,14 @@ C_EXTENSIONS = {".c", ".h"}
 FORBIDDEN_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE
 )
-# Portable third-party middleware libraries (e.g., LittleFS, nanopb) are included
-# via CMake SYSTEM include dirs (e.g., "lfs.h"), never via "third_party/..." paths.
+# Globally forbidden across ALL 5 hardware-isolated layers (Zone A & Zone B).
+# Portable third-party middleware libs (e.g., LittleFS, nanopb) are exposed via
+# CMake SYSTEM include dirs (e.g., "lfs.h"), never via "third_party/..." paths.
 FORBIDDEN_HEADER_PATTERNS = (
     re.compile(r"^at32"),
     re.compile(r"^stm32"),
     re.compile(r"^core_cm"),
     re.compile(r"^cmsis"),
-    re.compile(r"FreeRTOS", re.IGNORECASE),
     re.compile(r"^rtthread", re.IGNORECASE),
     re.compile(r"^zephyr/", re.IGNORECASE),
     re.compile(r"^third_party/"),
@@ -48,6 +48,19 @@ FORBIDDEN_HEADER_PATTERNS = (
     re.compile(r"_port\.h$"),
     re.compile(r"^board_rev_cfg\.h$"),
     re.compile(r"^irq\.h$"),
+)
+
+# Native FreeRTOS headers: ALWAYS forbidden in Zone A (core/, hal/, drivers/,
+# portable middleware/). Allowed in Zone B (app/ and opt-in middleware/rtos/)
+# only when the project includes bsp/rtos/freertos.
+FREERTOS_HEADER_PATTERNS = (
+    re.compile(r"FreeRTOS", re.IGNORECASE),
+    re.compile(r"^task\.h$"),
+    re.compile(r"^queue\.h$"),
+    re.compile(r"^semphr\.h$"),
+    re.compile(r"^event_groups\.h$"),
+    re.compile(r"^stream_buffer\.h$"),
+    re.compile(r"^timers\.h$"),
 )
 
 LAYER_FORBIDDEN_INCLUDES: dict[str, tuple[re.Pattern[str], ...]] = {
@@ -156,11 +169,25 @@ def preset_skip_reason(preset: PresetInfo) -> str | None:
     return None
 
 
-def bsp_c_files_from_compile_db(
-    cc_db: Path, exclude_prefixes: tuple[str, ...] = ()
+def find_primary_host_preset(presets: list[PresetInfo]) -> PresetInfo | None:
+    eligible_host = [
+        p
+        for p in presets
+        if p.board == "host_sim" and preset_skip_reason(p) is None
+    ]
+    for p in eligible_host:
+        if p.name == "host_sim":
+            return p
+    return eligible_host[0] if eligible_host else None
+
+
+def c_files_from_compile_db(
+    cc_db: Path,
+    include_prefixes: tuple[str, ...],
+    exclude_prefixes: tuple[str, ...] = (),
 ) -> list[Path]:
     entries = json.loads(cc_db.read_text(encoding="utf-8"))
-    bsp_root = (ROOT_DIR / "bsp").resolve()
+    root_resolved = ROOT_DIR.resolve()
     seen: set[Path] = set()
     files: list[Path] = []
     for item in entries:
@@ -174,10 +201,11 @@ def bsp_c_files_from_compile_db(
         if p.suffix != ".c" or p in seen or not p.exists():
             continue
         try:
-            p.relative_to(bsp_root)
+            rel_str = p.relative_to(root_resolved).as_posix()
         except ValueError:
             continue
-        rel_str = p.relative_to(ROOT_DIR).as_posix()
+        if not any(rel_str.startswith(prefix) for prefix in include_prefixes):
+            continue
         if any(rel_str.startswith(prefix) for prefix in exclude_prefixes):
             continue
         seen.add(p)
@@ -224,18 +252,25 @@ def run_format(check_only: bool, files: list[Path] | None = None) -> int:
 
 def check_arch_boundaries() -> int:
     violations: list[str] = []
+    has_freertos = (ROOT_DIR / "bsp" / "rtos" / "freertos").exists()
     files = iter_self_files(ARCH_ISOLATED_DIRS, C_EXTENSIONS)
     for path in files:
         rel = path.relative_to(ROOT_DIR)
+        rel_posix = rel.as_posix()
         top_layer = rel.parts[0]
         layer_patterns = LAYER_FORBIDDEN_INCLUDES.get(top_layer, ())
+        # Zone B: app/ and opt-in middleware/rtos/ may use native FreeRTOS when enabled
+        allow_freertos = has_freertos and (
+            top_layer == "app" or rel_posix.startswith("middleware/rtos/")
+        )
+        rtos_patterns = () if allow_freertos else FREERTOS_HEADER_PATTERNS
         text = path.read_text(encoding="utf-8", errors="replace")
         for match in FORBIDDEN_INCLUDE_RE.finditer(text):
             inc = match.group(1)
             # hal/osal.c is allowed to include hal/osal_port.h
             if inc == "hal/osal_port.h" and top_layer == "hal":
                 continue
-            for pat in (*FORBIDDEN_HEADER_PATTERNS, *layer_patterns):
+            for pat in (*FORBIDDEN_HEADER_PATTERNS, *rtos_patterns, *layer_patterns):
                 if pat.search(inc):
                     violations.append(f"{rel}: forbidden include '{inc}'")
                     break
@@ -250,7 +285,7 @@ def check_arch_boundaries() -> int:
     return 0
 
 
-def ensure_compile_commands(build_dir: Path, preset: str = "host_sim") -> Path | None:
+def ensure_compile_commands(build_dir: Path, preset: str) -> Path | None:
     cc_db = build_dir / "compile_commands.json"
     if cc_db.exists():
         return cc_db
@@ -287,7 +322,7 @@ def _tidy_batch(
     return res.returncode
 
 
-def run_lint(build_dir: Path, werror: bool) -> int:
+def run_lint(build_dir: Path | None, werror: bool) -> int:
     arch_rc = check_arch_boundaries()
     if arch_rc != 0:
         return arch_rc
@@ -297,17 +332,26 @@ def run_lint(build_dir: Path, werror: bool) -> int:
         print("ERROR: clang-tidy not found in PATH", file=sys.stderr)
         return 1
 
-    cc_db = ensure_compile_commands(build_dir, "host_sim")
+    presets = discover_presets()
+    primary = find_primary_host_preset(presets)
+    if primary is None:
+        print("ERROR: no eligible host_sim preset found", file=sys.stderr)
+        return 1
+
+    primary_dir = build_dir if build_dir is not None else primary.binary_dir
+    cc_db = ensure_compile_commands(primary_dir, primary.name)
     if cc_db is None:
         return 1
 
-    c_files = iter_self_files(TIDY_DIRS, {".c"})
-    rc = _tidy_batch(clang_tidy, build_dir, c_files, werror)
+    tidy_prefixes = tuple(f"{d}/" for d in (*TIDY_DIRS, "bsp/rtos"))
+    c_files = c_files_from_compile_db(cc_db, include_prefixes=tidy_prefixes)
+    linted_files: set[Path] = set(c_files)
+    rc = _tidy_batch(clang_tidy, primary_dir, c_files, werror)
     if rc != 0:
         return rc
 
-    for preset in discover_presets():
-        if preset.name == "host_sim":
+    for preset in presets:
+        if preset.name == primary.name:
             continue
         reason = preset_skip_reason(preset)
         if reason is not None:
@@ -316,20 +360,26 @@ def run_lint(build_dir: Path, werror: bool) -> int:
         preset_cc_db = ensure_compile_commands(preset.binary_dir, preset.name)
         if preset_cc_db is None:
             return 1
-        bsp_files = bsp_c_files_from_compile_db(
+        # Lint bsp/ files for this preset plus any app/middleware files not yet linted
+        extra_files = c_files_from_compile_db(
             preset_cc_db,
+            include_prefixes=("bsp/", "app/", "middleware/"),
             exclude_prefixes=("bsp/mcu/host/", "bsp/boards/host_sim/"),
         )
-        rc = _tidy_batch(clang_tidy, preset.binary_dir, bsp_files, werror)
+        batch = [
+            f
+            for f in extra_files
+            if f.relative_to(ROOT_DIR).parts[0] == "bsp" or f not in linted_files
+        ]
+        linted_files.update(batch)
+        rc = _tidy_batch(clang_tidy, preset.binary_dir, batch, werror)
         if rc != 0:
             return rc
 
     return 0
 
 
-def _run_template_variant(
-    init_script: Path, keep_rtos: bool
-) -> int:
+def _run_template_variant(init_script: Path, keep_rtos: bool) -> int:
     label_prefix = "template-rtos" if keep_rtos else "template-baremetal"
     preset = "host_sim_freertos" if keep_rtos else "host_sim"
     bin_dir = (
@@ -406,6 +456,26 @@ def _run_template_variant(
             )
             return 1
 
+        if (proj_dir / "app" / "app_freertos.c").exists():
+            print(
+                f"[{label_prefix}] FAILED: app/app_freertos.c was not cleaned up",
+                file=sys.stderr,
+            )
+            return 1
+
+        presets_data = json.loads(
+            (proj_dir / "CMakePresets.json").read_text(encoding="utf-8")
+        )
+        preset_names = [
+            p.get("name") for p in presets_data.get("configurePresets", [])
+        ]
+        if preset_names != [preset]:
+            print(
+                f"[{label_prefix}] FAILED: expected presets [{preset}], got {preset_names}",
+                file=sys.stderr,
+            )
+            return 1
+
         if keep_rtos:
             if not (proj_dir / "bsp" / "rtos" / "freertos").exists():
                 print(
@@ -470,7 +540,7 @@ def run_ci() -> int:
     rc = run_format(check_only=True)
     if rc != 0:
         return rc
-    rc = run_lint(ROOT_DIR / "build/host_sim_1_0", werror=True)
+    rc = run_lint(build_dir=None, werror=True)
     if rc != 0:
         return rc
 
@@ -539,8 +609,8 @@ def main() -> int:
     )
     p_lint.add_argument(
         "--build-dir",
-        default="build/host_sim_1_0",
-        help="Build directory containing host_sim compile_commands.json",
+        default=None,
+        help="Optional build directory override for primary host preset",
     )
     p_lint.add_argument(
         "--no-werror",
@@ -551,8 +621,8 @@ def main() -> int:
     p_all = sub.add_parser("all", help="Run format --check and lint")
     p_all.add_argument(
         "--build-dir",
-        default="build/host_sim_1_0",
-        help="Build directory containing host_sim compile_commands.json",
+        default=None,
+        help="Optional build directory override for primary host preset",
     )
 
     sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
@@ -582,13 +652,15 @@ def main() -> int:
         return run_format(check_only=args.check, files=files)
 
     if args.command == "lint":
-        return run_lint(ROOT_DIR / args.build_dir, werror=not args.no_werror)
+        bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
+        return run_lint(bdir, werror=not args.no_werror)
 
     if args.command == "all":
         rc = run_format(check_only=True)
         if rc != 0:
             return rc
-        return run_lint(ROOT_DIR / args.build_dir, werror=True)
+        bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
+        return run_lint(bdir, werror=True)
 
     if args.command == "ci":
         return run_ci()

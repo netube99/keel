@@ -6,25 +6,17 @@
 #include "core/types.h"
 
 #include "FreeRTOS.h"
-#include "queue.h"
 #include "semphr.h"
 #include "task.h"
 
 #include <stddef.h>
 
-CORE_STATIC_ASSERT(sizeof(StaticTask_t) <= sizeof(((osal_task_t *)0)->storage),
-                   "StaticTask_t exceeds osal_task_t storage");
 CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <=
                        sizeof(((osal_mutex_t *)0)->storage),
                    "StaticSemaphore_t exceeds osal_mutex_t storage");
 CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <=
                        sizeof(((osal_sem_t *)0)->storage),
                    "StaticSemaphore_t exceeds osal_sem_t storage");
-CORE_STATIC_ASSERT(sizeof(StaticQueue_t) <=
-                       sizeof(((osal_queue_t *)0)->storage),
-                   "StaticQueue_t exceeds osal_queue_t storage");
-CORE_STATIC_ASSERT(sizeof(osal_stack_t) == sizeof(StackType_t),
-                   "osal_stack_t must match FreeRTOS StackType_t");
 
 #ifdef KEEL_FREERTOS_PORT_CORTEX_M
 #ifdef KEEL_FREERTOS_SYSTICK_IS_CMSIS
@@ -46,11 +38,6 @@ static TickType_t osal_ms_to_ticks(uint32_t timeout_ms)
         return portMAX_DELAY;
     }
     return pdMS_TO_TICKS(timeout_ms);
-}
-
-bool osal_has_multitask(void)
-{
-    return true;
 }
 
 uint32_t osal_irq_save(void)
@@ -127,48 +114,6 @@ void osal_yield(void)
     }
 
     osal_port_idle();
-}
-
-keel_err_t osal_task_create(osal_task_t *task, const osal_task_cfg_t *cfg)
-{
-    TaskHandle_t handle = NULL;
-
-    if ((task == NULL) || (cfg == NULL) || (cfg->entry == NULL) ||
-        (cfg->stack_buf == NULL) || (cfg->stack_words == 0u) ||
-        (cfg->name == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    if ((UBaseType_t)cfg->priority >= (UBaseType_t)configMAX_PRIORITIES)
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    handle = xTaskCreateStatic(
-        cfg->entry, cfg->name, (configSTACK_DEPTH_TYPE)cfg->stack_words,
-        cfg->arg, (UBaseType_t)cfg->priority, (StackType_t *)cfg->stack_buf,
-        (StaticTask_t *)(void *)task->storage);
-    if (handle == NULL)
-    {
-        return KEEL_ERR_FAIL;
-    }
-
-    task->handle = handle;
-    return KEEL_OK;
-}
-
-keel_err_t osal_start_scheduler(void)
-{
-    vTaskStartScheduler();
-    return KEEL_OK;
-}
-
-void osal_stop_scheduler(void)
-{
-#ifdef KEEL_FREERTOS_PORT_POSIX
-    vTaskEndScheduler();
-#endif
 }
 
 keel_err_t osal_mutex_init(osal_mutex_t *mtx)
@@ -296,83 +241,6 @@ keel_err_t osal_sem_give_from_isr(osal_sem_t *sem)
     {
         portYIELD_FROM_ISR(woken);
     }
-    return KEEL_OK;
-}
-
-keel_err_t osal_queue_init(osal_queue_t *q, void *item_buf, size_t item_size,
-                           size_t capacity)
-{
-    QueueHandle_t handle = NULL;
-
-    if ((q == NULL) || (item_buf == NULL) || (item_size == 0u) ||
-        (capacity == 0u))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    handle = xQueueCreateStatic((UBaseType_t)capacity, (UBaseType_t)item_size,
-                                (uint8_t *)item_buf,
-                                (StaticQueue_t *)(void *)q->storage);
-    if (handle == NULL)
-    {
-        return KEEL_ERR_FAIL;
-    }
-
-    q->handle = handle;
-    return KEEL_OK;
-}
-
-keel_err_t osal_queue_send(osal_queue_t *q, const void *item,
-                           uint32_t timeout_ms)
-{
-    if ((q == NULL) || (q->handle == NULL) || (item == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    if (xQueueSend((QueueHandle_t)q->handle, item,
-                   osal_ms_to_ticks(timeout_ms)) != pdTRUE)
-    {
-        return KEEL_ERR_TIMEOUT;
-    }
-
-    return KEEL_OK;
-}
-
-keel_err_t osal_queue_send_from_isr(osal_queue_t *q, const void *item)
-{
-    BaseType_t woken = pdFALSE;
-
-    if ((q == NULL) || (q->handle == NULL) || (item == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    if (xQueueSendFromISR((QueueHandle_t)q->handle, item, &woken) != pdTRUE)
-    {
-        return KEEL_ERR_TIMEOUT;
-    }
-
-    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
-    {
-        portYIELD_FROM_ISR(woken);
-    }
-    return KEEL_OK;
-}
-
-keel_err_t osal_queue_recv(osal_queue_t *q, void *out_item, uint32_t timeout_ms)
-{
-    if ((q == NULL) || (q->handle == NULL) || (out_item == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    if (xQueueReceive((QueueHandle_t)q->handle, out_item,
-                      osal_ms_to_ticks(timeout_ms)) != pdTRUE)
-    {
-        return KEEL_ERR_TIMEOUT;
-    }
-
     return KEEL_OK;
 }
 

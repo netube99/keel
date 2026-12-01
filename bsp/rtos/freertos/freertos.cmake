@@ -56,9 +56,12 @@ else()
 endif()
 
 add_library(freertos_kernel STATIC
+    ${FREERTOS_SRC_DIR}/event_groups.c
     ${FREERTOS_SRC_DIR}/list.c
     ${FREERTOS_SRC_DIR}/queue.c
+    ${FREERTOS_SRC_DIR}/stream_buffer.c
     ${FREERTOS_SRC_DIR}/tasks.c
+    ${FREERTOS_SRC_DIR}/timers.c
     ${FREERTOS_PORT_SRCS}
 )
 
@@ -70,8 +73,9 @@ target_include_directories(freertos_kernel
         ${CMAKE_CURRENT_LIST_DIR}
 )
 
+# Expose BOARD_DIR as PUBLIC so callers of FreeRTOSConfig.h see identical freertos_port_cfg.h macros
 if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}")
-    target_include_directories(freertos_kernel PRIVATE ${BOARD_DIR})
+    target_include_directories(freertos_kernel PUBLIC ${BOARD_DIR})
 endif()
 
 target_link_libraries(freertos_kernel

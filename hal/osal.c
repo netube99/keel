@@ -4,17 +4,6 @@
 #include "core/assert.h"
 
 #include <stddef.h>
-#include <string.h>
-
-typedef struct
-{
-    uint8_t *buf;
-    size_t item_size;
-    size_t capacity;
-    size_t head;
-    size_t tail;
-    size_t count;
-} baremetal_queue_t;
 
 typedef struct
 {
@@ -25,14 +14,6 @@ typedef struct
 CORE_STATIC_ASSERT(sizeof(baremetal_sem_t) <=
                        sizeof(((osal_sem_t *)0)->storage),
                    "baremetal_sem_t exceeds osal_sem_t storage");
-CORE_STATIC_ASSERT(sizeof(baremetal_queue_t) <=
-                       sizeof(((osal_queue_t *)0)->storage),
-                   "baremetal_queue_t exceeds osal_queue_t storage");
-
-bool osal_has_multitask(void)
-{
-    return false;
-}
 
 uint32_t osal_irq_save(void)
 {
@@ -66,6 +47,7 @@ void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
 
     now = hal_time_get_ms();
     elapsed = (uint32_t)(now - *last_wake_ms);
+
     if (elapsed < period_ms)
     {
         hal_time_delay_ms(period_ms - elapsed);
@@ -80,22 +62,6 @@ void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
 void osal_yield(void)
 {
     osal_port_idle();
-}
-
-keel_err_t osal_task_create(osal_task_t *task, const osal_task_cfg_t *cfg)
-{
-    UNUSED(task);
-    UNUSED(cfg);
-    return KEEL_ERR_NOT_SUPPORTED;
-}
-
-keel_err_t osal_start_scheduler(void)
-{
-    return KEEL_ERR_NOT_SUPPORTED;
-}
-
-void osal_stop_scheduler(void)
-{
 }
 
 keel_err_t osal_mutex_init(osal_mutex_t *mtx)
@@ -155,9 +121,7 @@ keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
 keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
 {
     baremetal_sem_t *bs = NULL;
-    uint32_t irq = 0u;
-
-    UNUSED(timeout_ms);
+    uint32_t start_ms = 0u;
 
     if ((sem == NULL) || (sem->handle == NULL))
     {
@@ -165,22 +129,34 @@ keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
     }
 
     bs = (baremetal_sem_t *)sem->handle;
-    irq = osal_port_irq_save();
-    if (bs->count == 0u)
-    {
-        osal_port_irq_restore(irq);
-        return KEEL_ERR_TIMEOUT;
-    }
+    start_ms = hal_time_get_ms();
 
-    bs->count--;
-    osal_port_irq_restore(irq);
-    return KEEL_OK;
+    for (;;)
+    {
+        uint32_t irq_state = osal_irq_save();
+        if (bs->count > 0u)
+        {
+            bs->count--;
+            osal_irq_restore(irq_state);
+            return KEEL_OK;
+        }
+        osal_irq_restore(irq_state);
+
+        if ((timeout_ms == 0u) ||
+            ((timeout_ms != OSAL_WAIT_FOREVER) &&
+             ((uint32_t)(hal_time_get_ms() - start_ms) >= timeout_ms)))
+        {
+            return KEEL_ERR_TIMEOUT;
+        }
+
+        osal_port_idle();
+    }
 }
 
 keel_err_t osal_sem_give(osal_sem_t *sem)
 {
     baremetal_sem_t *bs = NULL;
-    uint32_t irq = 0u;
+    uint32_t irq_state = 0u;
 
     if ((sem == NULL) || (sem->handle == NULL))
     {
@@ -188,101 +164,18 @@ keel_err_t osal_sem_give(osal_sem_t *sem)
     }
 
     bs = (baremetal_sem_t *)sem->handle;
-    irq = osal_port_irq_save();
+    irq_state = osal_irq_save();
     if (bs->count >= bs->max_count)
     {
-        osal_port_irq_restore(irq);
+        osal_irq_restore(irq_state);
         return KEEL_ERR_NO_MEM;
     }
-
     bs->count++;
-    osal_port_irq_restore(irq);
+    osal_irq_restore(irq_state);
     return KEEL_OK;
 }
 
 keel_err_t osal_sem_give_from_isr(osal_sem_t *sem)
 {
     return osal_sem_give(sem);
-}
-
-keel_err_t osal_queue_init(osal_queue_t *q, void *item_buf, size_t item_size,
-                           size_t capacity)
-{
-    baremetal_queue_t *bq = NULL;
-
-    if ((q == NULL) || (item_buf == NULL) || (item_size == 0u) ||
-        (capacity == 0u))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    bq = (baremetal_queue_t *)(void *)q->storage;
-    bq->buf = (uint8_t *)item_buf;
-    bq->item_size = item_size;
-    bq->capacity = capacity;
-    bq->head = 0u;
-    bq->tail = 0u;
-    bq->count = 0u;
-    q->handle = bq;
-    return KEEL_OK;
-}
-
-keel_err_t osal_queue_send(osal_queue_t *q, const void *item,
-                           uint32_t timeout_ms)
-{
-    baremetal_queue_t *bq = NULL;
-    uint32_t irq = 0u;
-
-    UNUSED(timeout_ms);
-
-    if ((q == NULL) || (q->handle == NULL) || (item == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    bq = (baremetal_queue_t *)q->handle;
-    irq = osal_port_irq_save();
-    if (bq->count >= bq->capacity)
-    {
-        osal_port_irq_restore(irq);
-        return KEEL_ERR_TIMEOUT;
-    }
-
-    memcpy(&bq->buf[bq->head * bq->item_size], item, bq->item_size);
-    bq->head = (bq->head + 1u) % bq->capacity;
-    bq->count++;
-    osal_port_irq_restore(irq);
-    return KEEL_OK;
-}
-
-keel_err_t osal_queue_send_from_isr(osal_queue_t *q, const void *item)
-{
-    return osal_queue_send(q, item, 0u);
-}
-
-keel_err_t osal_queue_recv(osal_queue_t *q, void *out_item, uint32_t timeout_ms)
-{
-    baremetal_queue_t *bq = NULL;
-    uint32_t irq = 0u;
-
-    UNUSED(timeout_ms);
-
-    if ((q == NULL) || (q->handle == NULL) || (out_item == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    bq = (baremetal_queue_t *)q->handle;
-    irq = osal_port_irq_save();
-    if (bq->count == 0u)
-    {
-        osal_port_irq_restore(irq);
-        return KEEL_ERR_TIMEOUT;
-    }
-
-    memcpy(out_item, &bq->buf[bq->tail * bq->item_size], bq->item_size);
-    bq->tail = (bq->tail + 1u) % bq->capacity;
-    bq->count--;
-    osal_port_irq_restore(irq);
-    return KEEL_OK;
 }
