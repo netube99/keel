@@ -1,0 +1,87 @@
+# keel — MCU Software Development Framework
+
+A restrained, vendor- and OS-decoupled C17 firmware architecture with 6-layer flat unidirectional layering (`app/` → `middleware/` → `drivers/` → `hal/` → `core/` + orthogonal `bsp/`) and dual-target, dual-OSAL verification:
+
+- `host_sim`: Native host simulation target (baremetal OSAL, architecture decoupling gate)
+- `host_sim_freertos`: Native host simulation running **FreeRTOS-Kernel V11.3.3 LTS** (POSIX port)
+- `at_start_l021`: Artery **AT-START-L021 V1.0** (`AT32L021C8T7`, Cortex-M0+ @ 80 MHz, baremetal)
+- `at_start_l021_freertos`: Artery **AT-START-L021 V1.0** running **FreeRTOS-Kernel V11.3.3 LTS** (ARM_CM0 port, static allocation only)
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for layering invariants, 4-stage boot sequence, and evolution rules, and [docs/CODING_STYLE.md](docs/CODING_STYLE.md) for the BARR-C:2018 coding standard and static check gates.
+
+## Prerequisites
+
+- `cmake` (>= 3.21), `ninja`, `python3`
+- Host compiler (`gcc` / `clang`) for `host_sim` / `host_sim_freertos`
+- `arm-none-eabi-gcc` for `at_start_l021` / `at_start_l021_freertos`
+- `clang-format` & `clang-tidy` for static checks (`tools/check.py`)
+- `pyocd` with `third_party/packs/ArteryTek.AT32L021_DFP.2.0.9.pack` for CMSIS-DAP flashing
+
+## Clone with Submodules
+
+Third-party dependencies (`third_party/at32l021_sdk` and `third_party/freertos_kernel`) are managed as read-only Git submodules:
+
+```bash
+git clone --recursive <repo-url>
+# Or after a regular clone:
+git submodule update --init --recursive
+```
+
+## Build & Run
+
+### 1. Host Simulation (`host_sim` & `host_sim_freertos`)
+```bash
+# Baremetal host simulation + unit tests
+cmake --preset host_sim
+cmake --build --preset host_sim
+./build/host_sim_1_0/host_sim_rev1_0 --cycles=3
+ctest --test-dir build/host_sim_1_0 --output-on-failure
+
+# FreeRTOS LTS multi-task host simulation + concurrency unit tests
+cmake --preset host_sim_freertos
+cmake --build --preset host_sim_freertos
+./build/host_sim_freertos_1_0/host_sim_rev1_0 --cycles=3
+ctest --test-dir build/host_sim_freertos_1_0 --output-on-failure
+```
+
+### 2. AT-START-L021 V1.0 (`at_start_l021` & `at_start_l021_freertos`)
+```bash
+# Baremetal firmware
+cmake --preset at_start_l021
+cmake --build --preset at_start_l021
+
+# FreeRTOS LTS firmware (zero dynamic heap, static allocation only)
+cmake --preset at_start_l021_freertos
+cmake --build --preset at_start_l021_freertos
+```
+Outputs are generated under `build/<preset>_1_0/` as `at_start_l021_rev1_0_<git_hash>.{elf,bin,hex,map}`.
+
+You can also override `BOARD`, `BOARD_REV`, and `KEEL_OSAL_BACKEND` directly:
+```bash
+cmake -B build/custom -G Ninja -DBOARD=at_start_l021 -DBOARD_REV=1_0 \
+      -DKEEL_OSAL_BACKEND=freertos \
+      -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi-gcc.cmake -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build build/custom
+```
+
+### 3. Flash (`AT-START-L021 V1.0`)
+```bash
+cmake --build --preset at_start_l021 --target flash
+# Or specify probe UID when multiple CMSIS-DAP probes are attached:
+# cmake -B build/at_start_l021_1_0 -DPYOCD_PROBE_UID=<uid>
+```
+
+### 4. Coding Standard & Full CI Gates (BARR-C:2018)
+```bash
+# Format check + layered DAG boundary check + clang-tidy (all targets)
+python3 tools/check.py all
+
+# Full local CI gate (format, lint, -Werror builds for all 4 presets, ctest, template check)
+python3 tools/check.py ci
+```
+
+### 5. Create a Clean Project from This Template
+Strip demo boards (`at_start_l021`), demo MCUs (`at32l021`), demo RTOS (`freertos`), third-party submodules, and demo app logic into a clean new project directory:
+```bash
+python3 tools/init_project.py --output ../my_firmware --name my_firmware
+```

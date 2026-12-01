@@ -1,0 +1,79 @@
+#include "mcu_port.h"
+
+#define CLOCK_POLL_TIMEOUT 0x10000u
+
+static err_t wait_crm_flag(uint32_t flag, uint32_t max_polls)
+{
+    uint32_t count = max_polls;
+    while ((crm_flag_get(flag) != SET) && (count > 0u))
+    {
+        count--;
+    }
+    return (crm_flag_get(flag) == SET) ? ERR_OK : ERR_TIMEOUT;
+}
+
+err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
+{
+    err_t err = ERR_OK;
+    uint32_t count = CLOCK_POLL_TIMEOUT;
+    at32l021_clk_src_t src = AT32L021_CLK_SRC_HEXT;
+
+    crm_reset();
+
+    /* 2 wait states required for 80 MHz HCLK on AT32L021 */
+    flash_psr_set(FLASH_WAIT_CYCLE_2);
+
+    crm_periph_clock_enable(CRM_PWC_PERIPH_CLOCK, TRUE);
+    pwc_ldo_output_voltage_set(PWC_LDO_OUTPUT_1V2);
+
+    /* Try external 8 MHz crystal (HEXT), fall back to internal 8 MHz HICK */
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, TRUE);
+    err = wait_crm_flag(CRM_HEXT_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
+
+    if (err == ERR_OK)
+    {
+        src = AT32L021_CLK_SRC_HEXT;
+        crm_pll_config(CRM_PLL_SOURCE_HEXT, CRM_PLL_MULT_10);
+    }
+    else
+    {
+        src = AT32L021_CLK_SRC_HICK_FALLBACK;
+        crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
+        crm_clock_source_enable(CRM_CLOCK_SOURCE_HICK, TRUE);
+        err = wait_crm_flag(CRM_HICK_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
+        if (err != ERR_OK)
+        {
+            return err;
+        }
+        /* crm_pll_config(CRM_PLL_SOURCE_HICK) uses HICK/2 (4 MHz) -> x20 = 80 MHz */
+        crm_pll_config(CRM_PLL_SOURCE_HICK, CRM_PLL_MULT_20);
+    }
+
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL, TRUE);
+    err = wait_crm_flag(CRM_PLL_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
+    if (err != ERR_OK)
+    {
+        return err;
+    }
+
+    crm_ahb_div_set(CRM_AHB_DIV_1);
+    crm_apb2_div_set(CRM_APB2_DIV_1);
+    crm_apb1_div_set(CRM_APB1_DIV_1);
+
+    crm_sysclk_switch(CRM_SCLK_PLL);
+    while ((crm_sysclk_switch_status_get() != CRM_SCLK_PLL) && (count > 0u))
+    {
+        count--;
+    }
+    if (crm_sysclk_switch_status_get() != CRM_SCLK_PLL)
+    {
+        return ERR_TIMEOUT;
+    }
+
+    system_core_clock_update();
+    if (out_src != NULL)
+    {
+        *out_src = src;
+    }
+    return ERR_OK;
+}
