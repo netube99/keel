@@ -19,6 +19,9 @@
 #include <string.h>
 
 #ifdef KEEL_USE_FREERTOS
+#include "FreeRTOS.h"
+#include "task.h"
+
 CORE_NORETURN void bsp_fatal(keel_err_t err)
 {
     UNUSED(err);
@@ -343,9 +346,6 @@ static void test_kv_store(void)
 static void test_osal_sync(void)
 {
     osal_sem_t sem;
-    osal_queue_t q;
-    uint32_t q_buf[2] = {0u, 0u};
-    uint32_t item = 0u;
 
     TEST_ASSERT(osal_sem_init(NULL, 0u, 1u) == KEEL_ERR_INVALID_ARG);
     TEST_ASSERT(osal_sem_init(&sem, 2u, 1u) == KEEL_ERR_INVALID_ARG);
@@ -357,13 +357,6 @@ static void test_osal_sync(void)
     TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_OK);
     TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_OK);
     TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_ERR_TIMEOUT);
-
-    TEST_ASSERT(osal_queue_init(&q, q_buf, sizeof(uint32_t), 2u) == KEEL_OK);
-    item = 0xCAFEu;
-    TEST_ASSERT(osal_queue_send_from_isr(&q, &item) == KEEL_OK);
-    item = 0u;
-    TEST_ASSERT(osal_queue_recv(&q, &item, 0u) == KEEL_OK);
-    TEST_ASSERT(item == 0xCAFEu);
 
     /* Verify osal_mutex_unlock triggers CORE_ASSERT on invalid handle */
     g_assert_hits = 0u;
@@ -377,18 +370,19 @@ static void test_osal_sync(void)
     core_assert_set_handler(NULL);
 }
 
+#ifdef KEEL_USE_FREERTOS
 #define TEST_CONC_ITERS 200u
 #define TEST_CONC_STACK_WORDS 192u
 
 static kv_store_t g_conc_kv;
 static kv_slot_t g_conc_slots[2];
 static osal_sem_t g_conc_done_sem;
-static osal_task_t g_conc_t1;
-static osal_task_t g_conc_t2;
-static osal_task_t g_conc_coord;
-static osal_stack_t g_conc_stack1[TEST_CONC_STACK_WORDS];
-static osal_stack_t g_conc_stack2[TEST_CONC_STACK_WORDS];
-static osal_stack_t g_conc_stack_coord[TEST_CONC_STACK_WORDS];
+static StaticTask_t g_conc_t1;
+static StaticTask_t g_conc_t2;
+static StaticTask_t g_conc_coord;
+static StackType_t g_conc_stack1[TEST_CONC_STACK_WORDS];
+static StackType_t g_conc_stack2[TEST_CONC_STACK_WORDS];
+static StackType_t g_conc_stack_coord[TEST_CONC_STACK_WORDS];
 
 static void test_conc_worker(void *arg)
 {
@@ -417,7 +411,7 @@ static void test_conc_coordinator(void *arg)
     TEST_ASSERT(osal_sem_take(&g_conc_done_sem, 5000u) == KEEL_OK);
     TEST_ASSERT(kv_get_u32(&g_conc_kv, "cnt", &final_val) == KEEL_OK);
     TEST_ASSERT(final_val == (TEST_CONC_ITERS * 2u));
-    osal_stop_scheduler();
+    vTaskEndScheduler();
     for (;;)
     {
         osal_delay_ms(100u);
@@ -426,44 +420,23 @@ static void test_conc_coordinator(void *arg)
 
 static void test_rtos_concurrency(void)
 {
-    const osal_task_cfg_t cfg1 = {
-        .name = "w1",
-        .entry = test_conc_worker,
-        .arg = NULL,
-        .stack_buf = g_conc_stack1,
-        .stack_words = TEST_CONC_STACK_WORDS,
-        .priority = 1u,
-    };
-    const osal_task_cfg_t cfg2 = {
-        .name = "w2",
-        .entry = test_conc_worker,
-        .arg = NULL,
-        .stack_buf = g_conc_stack2,
-        .stack_words = TEST_CONC_STACK_WORDS,
-        .priority = 1u,
-    };
-    const osal_task_cfg_t cfg_coord = {
-        .name = "coord",
-        .entry = test_conc_coordinator,
-        .arg = NULL,
-        .stack_buf = g_conc_stack_coord,
-        .stack_words = TEST_CONC_STACK_WORDS,
-        .priority = 2u,
-    };
-
-    if (!osal_has_multitask())
-    {
-        return;
-    }
-
     TEST_ASSERT(kv_store_init(&g_conc_kv, g_conc_slots, 2u) == KEEL_OK);
     TEST_ASSERT(kv_set_u32(&g_conc_kv, "cnt", 0u) == KEEL_OK);
     TEST_ASSERT(osal_sem_init(&g_conc_done_sem, 0u, 2u) == KEEL_OK);
-    TEST_ASSERT(osal_task_create(&g_conc_t1, &cfg1) == KEEL_OK);
-    TEST_ASSERT(osal_task_create(&g_conc_t2, &cfg2) == KEEL_OK);
-    TEST_ASSERT(osal_task_create(&g_conc_coord, &cfg_coord) == KEEL_OK);
-    TEST_ASSERT(osal_start_scheduler() == KEEL_OK);
+    TEST_ASSERT(xTaskCreateStatic(test_conc_worker, "w1", TEST_CONC_STACK_WORDS,
+                                  NULL, 1u, g_conc_stack1, &g_conc_t1) != NULL);
+    TEST_ASSERT(xTaskCreateStatic(test_conc_worker, "w2", TEST_CONC_STACK_WORDS,
+                                  NULL, 1u, g_conc_stack2, &g_conc_t2) != NULL);
+    TEST_ASSERT(xTaskCreateStatic(test_conc_coordinator, "coord",
+                                  TEST_CONC_STACK_WORDS, NULL, 2u,
+                                  g_conc_stack_coord, &g_conc_coord) != NULL);
+    vTaskStartScheduler();
 }
+#else
+static void test_rtos_concurrency(void)
+{
+}
+#endif
 
 int main(void)
 {

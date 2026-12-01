@@ -20,7 +20,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 KEEP_BOARDS = {"host_sim"}
 KEEP_MCUS = {"common", "host"}
 KEEP_PRESETS_BASE = {"host_sim"}
-KEEP_PRESETS_RTOS = {"host_sim", "host_sim_freertos"}
+KEEP_PRESETS_RTOS = {"host_sim_freertos"}
 COPY_IGNORE_TOP = {"build"}
 COPY_IGNORE_ALL = {".git", "__pycache__"}
 
@@ -121,6 +121,126 @@ int app_run(uint32_t max_cycles)
 }
 """
 
+MINIMAL_APP_FREERTOS_C = """\
+#include "app/app.h"
+#include "bsp/bsp.h"
+
+#include "core/assert.h"
+#include "core/err.h"
+#include "core/fw_info.h"
+#include "core/log.h"
+#include "core/types.h"
+
+#include "FreeRTOS.h"
+#include "task.h"
+
+#include <stddef.h>
+
+#define APP_TAG "app"
+#define APP_LOOP_PERIOD_MS 500u
+#define APP_MAIN_STACK_WORDS 256u
+
+static StaticTask_t g_main_tcb;
+static StackType_t g_main_stack[APP_MAIN_STACK_WORDS];
+static uint32_t g_max_cycles = 0u;
+
+static void app_assert_handler(const char *file, uint32_t line,
+                               const char *expr)
+{
+    LOG_E(APP_TAG, "ASSERT FAILED: %s (%s:%lu)", expr, file,
+          (unsigned long)line);
+    bsp_fatal(KEEL_ERR_FAIL);
+}
+
+static void app_print_fw_info(void)
+{
+    const fw_info_t *info = fw_info_get();
+
+    LOG_I(APP_TAG, "=== Firmware Metadata ===");
+    LOG_I(APP_TAG, "Board : %s (rev %s)", info->board, info->board_rev);
+    LOG_I(APP_TAG, "Git   : %s%s", info->git_hash,
+          info->git_dirty ? "-dirty" : "");
+    LOG_I(APP_TAG, "Build : %s @ %s", info->build_type, info->build_time);
+}
+
+static void app_main_task(void *arg)
+{
+    uint32_t cycle = 0u;
+    TickType_t last_wake = xTaskGetTickCount();
+
+    UNUSED(arg);
+    while ((g_max_cycles == 0u) || (cycle < g_max_cycles))
+    {
+        cycle++;
+        bsp_watchdog_kick();
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_LOOP_PERIOD_MS));
+    }
+
+    LOG_I(APP_TAG, "Completed %lu cycles, stopping scheduler",
+          (unsigned long)cycle);
+#ifdef KEEL_FREERTOS_PORT_POSIX
+    vTaskEndScheduler();
+#endif
+}
+
+int app_run(uint32_t max_cycles)
+{
+    keel_err_t err = KEEL_OK;
+    bsp_fault_info_t fault = {
+        .type = BSP_FAULT_NONE,
+        .pc = 0u,
+        .lr = 0u,
+        .psr = 0u,
+        .err = KEEL_OK,
+    };
+
+    core_assert_set_handler(app_assert_handler);
+
+    /* Stage 1: Clock tree, core timebase, early hardware prep */
+    err = bsp_stage1_early_init();
+    if (err != KEEL_OK)
+    {
+        return (int)err;
+    }
+
+    /* Stage 2: Diagnostic UART and logging sink */
+    err = bsp_stage2_diag_init();
+    if (err != KEEL_OK)
+    {
+        return (int)err;
+    }
+
+    LOG_I(APP_TAG, "Reset : %s", bsp_reset_reason());
+    LOG_I(APP_TAG, "Clock : %s", bsp_clock_desc());
+    if (bsp_last_fault(&fault))
+    {
+        LOG_W(APP_TAG, "Previous boot fault recorded (type=%u)",
+              (unsigned int)fault.type);
+    }
+    app_print_fw_info();
+
+    /* Stage 3: Board/external devices & self-check */
+    err = bsp_stage3_device_init();
+    if (err != KEEL_OK)
+    {
+        LOG_E(APP_TAG, "[Stage 3] Board device init failed: %s",
+              keel_err_str(err));
+        return (int)err;
+    }
+
+    /* Stage 4: Start native FreeRTOS scheduler */
+    g_max_cycles = max_cycles;
+    if (xTaskCreateStatic(app_main_task, "main", APP_MAIN_STACK_WORDS, NULL, 1u,
+                          g_main_stack, &g_main_tcb) == NULL)
+    {
+        return (int)KEEL_ERR_FAIL;
+    }
+
+    vTaskStartScheduler();
+    return 0;
+}
+"""
+
 
 def _remove_path(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
@@ -171,7 +291,14 @@ def _remove_git_submodules(target: Path, keep_tp: set[str]) -> list[str]:
         return removed
 
     res = subprocess.run(
-        ["git", "config", "--file", str(gitmodules), "--get-regexp", r"^submodule\..*\.path$"],
+        [
+            "git",
+            "config",
+            "--file",
+            str(gitmodules),
+            "--get-regexp",
+            r"^submodule\..*\.path$",
+        ],
         cwd=target,
         capture_output=True,
         text=True,
@@ -262,10 +389,14 @@ def _update_project_name(target: Path, project_name: str) -> None:
     cmake_path.write_text(updated, encoding="utf-8")
 
 
-def _reset_app(target: Path) -> None:
+def _reset_app(target: Path, keep_rtos: bool) -> None:
     app_main = target / "app" / "app.c"
+    app_rtos = target / "app" / "app_freertos.c"
+    if app_rtos.exists():
+        app_rtos.unlink()
     if app_main.exists():
-        app_main.write_text(MINIMAL_APP_MAIN_C, encoding="utf-8")
+        content = MINIMAL_APP_FREERTOS_C if keep_rtos else MINIMAL_APP_MAIN_C
+        app_main.write_text(content, encoding="utf-8")
 
 
 def init_project(
@@ -324,7 +455,7 @@ def init_project(
     _update_presets(target, keep_presets)
     _update_project_name(target, project_name)
     if not keep_app:
-        _reset_app(target)
+        _reset_app(target, keep_rtos=keep_rtos)
 
     print(f"[init_project] Initialized '{project_name}' at {target}")
     if removed_boards:
@@ -334,12 +465,12 @@ def init_project(
     if removed_rtos:
         print(f"  Removed rtos       : {', '.join(removed_rtos)}")
     elif keep_rtos:
-        print("  RTOS backend       : kept (freertos)")
+        print("  RTOS backend       : kept (freertos, native app/ API enabled)")
     if removed_tp:
         print(f"  Removed third_party: {', '.join(removed_tp)}")
     if removed_gitmodules:
         print("  Removed .gitmodules: yes")
-    print(f"  App skeleton       : {'kept' if keep_app else 'reset to minimal'}")
+    print(f"  App skeleton       : {'kept' if keep_app else ('minimal FreeRTOS' if keep_rtos else 'minimal baremetal')}")
     return 0
 
 
@@ -371,7 +502,7 @@ def main() -> int:
     parser.add_argument(
         "--keep-rtos",
         action="store_true",
-        help="Keep bsp/rtos/freertos, third_party/freertos_kernel, and host_sim_freertos preset",
+        help="Create a FreeRTOS-only project (keeps bsp/rtos/freertos & host_sim_freertos)",
     )
     parser.add_argument(
         "--force",

@@ -12,47 +12,11 @@
 
 #define APP_TAG "app"
 #define APP_HEARTBEAT_PERIOD_MS 500u
-#define APP_WORKER_PERIOD_MS 200u
-#define APP_EVENT_QUEUE_CAP 4u
 #define APP_KV_CAPACITY 4u
-#define APP_MUTEX_TIMEOUT_MS 100u
-
-#define APP_KV_KEY_HB_PERIOD "hb_period"
-#define APP_KV_KEY_WORKER_TICKS "worker_ticks"
-
-#define APP_HB_STACK_WORDS 224u
-#define APP_TELEMETRY_STACK_WORDS 224u
-#define APP_WORKER_STACK_WORDS 192u
-
-#define APP_HB_TASK_PRIO 2u
-#define APP_TELEMETRY_TASK_PRIO 1u
-#define APP_WORKER_TASK_PRIO 1u
-
-typedef struct
-{
-    uint32_t seq;
-    uint32_t uptime_ms;
-    uint32_t worker_ticks;
-} app_hb_event_t;
-
-static const drv_led_cfg_t *g_hb_led = NULL;
-static uint32_t g_max_cycles = 0u;
+#define APP_KV_KEY_HB_PERIOD "hb_ms"
 
 static kv_store_t g_kv;
 static kv_slot_t g_kv_slots[APP_KV_CAPACITY];
-
-static osal_mutex_t g_log_mtx;
-static osal_queue_t g_event_q;
-static app_hb_event_t g_event_q_buf[APP_EVENT_QUEUE_CAP];
-
-static osal_task_t g_hb_task;
-static osal_stack_t g_hb_stack[APP_HB_STACK_WORDS];
-
-static osal_task_t g_telemetry_task;
-static osal_stack_t g_telemetry_stack[APP_TELEMETRY_STACK_WORDS];
-
-static osal_task_t g_worker_task;
-static osal_stack_t g_worker_stack[APP_WORKER_STACK_WORDS];
 
 static void app_assert_handler(const char *file, uint32_t line,
                                const char *expr)
@@ -73,252 +37,29 @@ static void app_print_fw_info(void)
     LOG_I(APP_TAG, "Build : %s @ %s", info->build_type, info->build_time);
 }
 
-static void app_log_last_fault(const bsp_fault_info_t *fault)
+static const char *app_fault_type_str(bsp_fault_type_t type)
 {
-    if (fault->type == BSP_FAULT_HARDFAULT)
+    switch (type)
     {
-        LOG_E(APP_TAG, "Last HardFault: PC=0x%08lx LR=0x%08lx xPSR=0x%08lx",
-              (unsigned long)fault->pc, (unsigned long)fault->lr,
-              (unsigned long)fault->psr);
+    case BSP_FAULT_HARDFAULT:
+        return "HardFault";
+    case BSP_FAULT_NMI:
+        return "NMI";
+    case BSP_FAULT_FATAL:
+        return "bsp_fatal";
+    case BSP_FAULT_NONE:
+    default:
+        return "none";
     }
-    else if (fault->type == BSP_FAULT_NMI)
-    {
-        LOG_E(APP_TAG, "Last NMI Fault: err=%s", keel_err_str(fault->err));
-    }
-    else if (fault->type == BSP_FAULT_FATAL)
-    {
-        LOG_E(APP_TAG, "Last Fatal: err=%s LR=0x%08lx",
-              keel_err_str(fault->err), (unsigned long)fault->lr);
-    }
-    else
-    {
-        LOG_W(APP_TAG, "Last Fault: unknown type=%u",
-              (unsigned int)fault->type);
-    }
-}
-
-static keel_err_t app_init_kv(void)
-{
-    keel_err_t err = kv_store_init(&g_kv, g_kv_slots, APP_KV_CAPACITY);
-    if (err != KEEL_OK)
-    {
-        return err;
-    }
-
-    err = kv_set_u32(&g_kv, APP_KV_KEY_HB_PERIOD, APP_HEARTBEAT_PERIOD_MS);
-    if (err != KEEL_OK)
-    {
-        return err;
-    }
-
-    return kv_set_u32(&g_kv, APP_KV_KEY_WORKER_TICKS, 0u);
-}
-
-static void app_worker_task_fn(void *arg)
-{
-    uint32_t last_wake_ms = osal_get_tick_ms();
-
-    UNUSED(arg);
-
-    for (;;)
-    {
-        uint32_t ticks = 0u;
-
-        osal_delay_until(&last_wake_ms, APP_WORKER_PERIOD_MS);
-        if (kv_add_u32(&g_kv, APP_KV_KEY_WORKER_TICKS, 1u, &ticks) == KEEL_OK)
-        {
-            if (osal_mutex_lock(&g_log_mtx, APP_MUTEX_TIMEOUT_MS) == KEEL_OK)
-            {
-                LOG_D(APP_TAG, "[worker] tick=%lu", (unsigned long)ticks);
-                osal_mutex_unlock(&g_log_mtx);
-            }
-        }
-    }
-}
-
-static void app_heartbeat_task_fn(void *arg)
-{
-    uint32_t seq = 0u;
-    uint32_t last_wake_ms = osal_get_tick_ms();
-
-    UNUSED(arg);
-
-    for (;;)
-    {
-        app_hb_event_t ev = {0u, 0u, 0u};
-        uint32_t period_ms = APP_HEARTBEAT_PERIOD_MS;
-        keel_err_t err = KEEL_OK;
-
-        seq++;
-        bsp_watchdog_kick();
-        if (g_hb_led != NULL)
-        {
-            err = drv_led_toggle(g_hb_led);
-            if (err != KEEL_OK)
-            {
-                LOG_W(APP_TAG, "[hb] LED toggle failed: %s", keel_err_str(err));
-            }
-        }
-
-        ev.seq = seq;
-        ev.uptime_ms = osal_get_tick_ms();
-        if (kv_get_u32(&g_kv, APP_KV_KEY_WORKER_TICKS, &ev.worker_ticks) !=
-            KEEL_OK)
-        {
-            ev.worker_ticks = 0u;
-        }
-
-        err = osal_queue_send(&g_event_q, &ev, APP_MUTEX_TIMEOUT_MS);
-        if (err != KEEL_OK)
-        {
-            LOG_W(APP_TAG, "[hb] queue send failed: %s", keel_err_str(err));
-        }
-
-        if (kv_get_u32(&g_kv, APP_KV_KEY_HB_PERIOD, &period_ms) != KEEL_OK)
-        {
-            period_ms = APP_HEARTBEAT_PERIOD_MS;
-        }
-        osal_delay_until(&last_wake_ms, period_ms);
-    }
-}
-
-static void app_telemetry_task_fn(void *arg)
-{
-    app_hb_event_t ev = {0u, 0u, 0u};
-
-    UNUSED(arg);
-
-    for (;;)
-    {
-        if (osal_queue_recv(&g_event_q, &ev, OSAL_WAIT_FOREVER) == KEEL_OK)
-        {
-            if (osal_mutex_lock(&g_log_mtx, APP_MUTEX_TIMEOUT_MS) == KEEL_OK)
-            {
-                LOG_I(APP_TAG,
-                      "[telemetry] hb #%lu (uptime=%lu ms, worker_ticks=%lu)",
-                      (unsigned long)ev.seq, (unsigned long)ev.uptime_ms,
-                      (unsigned long)ev.worker_ticks);
-                osal_mutex_unlock(&g_log_mtx);
-            }
-
-            if ((g_max_cycles > 0u) && (ev.seq >= g_max_cycles))
-            {
-                LOG_I(APP_TAG, "RTOS completed %lu cycles, stopping scheduler",
-                      (unsigned long)ev.seq);
-                osal_stop_scheduler();
-                return;
-            }
-        }
-    }
-}
-
-static int app_run_rtos(void)
-{
-    keel_err_t err = KEEL_OK;
-    const osal_task_cfg_t hb_cfg = {
-        .name = "heartbeat",
-        .entry = app_heartbeat_task_fn,
-        .arg = NULL,
-        .stack_buf = g_hb_stack,
-        .stack_words = APP_HB_STACK_WORDS,
-        .priority = APP_HB_TASK_PRIO,
-    };
-    const osal_task_cfg_t telemetry_cfg = {
-        .name = "telemetry",
-        .entry = app_telemetry_task_fn,
-        .arg = NULL,
-        .stack_buf = g_telemetry_stack,
-        .stack_words = APP_TELEMETRY_STACK_WORDS,
-        .priority = APP_TELEMETRY_TASK_PRIO,
-    };
-    const osal_task_cfg_t worker_cfg = {
-        .name = "worker",
-        .entry = app_worker_task_fn,
-        .arg = NULL,
-        .stack_buf = g_worker_stack,
-        .stack_words = APP_WORKER_STACK_WORDS,
-        .priority = APP_WORKER_TASK_PRIO,
-    };
-
-    err = osal_mutex_init(&g_log_mtx);
-    if (err != KEEL_OK)
-    {
-        return (int)err;
-    }
-
-    err = osal_queue_init(&g_event_q, g_event_q_buf, sizeof(app_hb_event_t),
-                          APP_EVENT_QUEUE_CAP);
-    if (err != KEEL_OK)
-    {
-        return (int)err;
-    }
-
-    err = osal_task_create(&g_hb_task, &hb_cfg);
-    if (err != KEEL_OK)
-    {
-        return (int)err;
-    }
-
-    err = osal_task_create(&g_telemetry_task, &telemetry_cfg);
-    if (err != KEEL_OK)
-    {
-        return (int)err;
-    }
-
-    err = osal_task_create(&g_worker_task, &worker_cfg);
-    if (err != KEEL_OK)
-    {
-        return (int)err;
-    }
-
-    LOG_I(APP_TAG,
-          "[Stage 4] Starting RTOS scheduler (tasks: heartbeat, telemetry, "
-          "worker)");
-    err = osal_start_scheduler();
-    return (int)err;
-}
-
-static int app_run_baremetal(uint32_t max_cycles)
-{
-    keel_err_t err = KEEL_OK;
-    uint32_t cycle = 0u;
-    uint32_t period_ms = APP_HEARTBEAT_PERIOD_MS;
-    uint32_t last_wake_ms = osal_get_tick_ms();
-
-    if (kv_get_u32(&g_kv, APP_KV_KEY_HB_PERIOD, &period_ms) != KEEL_OK)
-    {
-        period_ms = APP_HEARTBEAT_PERIOD_MS;
-    }
-
-    LOG_I(APP_TAG, "[Stage 4] Entering baremetal periodic loop (period=%lu ms)",
-          (unsigned long)period_ms);
-
-    while ((max_cycles == 0u) || (cycle < max_cycles))
-    {
-        cycle++;
-        bsp_watchdog_kick();
-        if (g_hb_led != NULL)
-        {
-            err = drv_led_toggle(g_hb_led);
-            if (err != KEEL_OK)
-            {
-                LOG_W(APP_TAG, "Heartbeat LED toggle failed: %s",
-                      keel_err_str(err));
-            }
-        }
-        LOG_I(APP_TAG, "heartbeat #%lu (uptime=%lu ms)", (unsigned long)cycle,
-              (unsigned long)osal_get_tick_ms());
-        osal_delay_until(&last_wake_ms, period_ms);
-    }
-
-    LOG_I(APP_TAG, "Completed %lu cycles, exiting cleanly",
-          (unsigned long)cycle);
-    return 0;
 }
 
 int app_run(uint32_t max_cycles)
 {
     keel_err_t err = KEEL_OK;
+    uint32_t cycle = 0u;
+    uint32_t last_wake_ms = 0u;
+    uint32_t period_ms = APP_HEARTBEAT_PERIOD_MS;
+    const drv_led_cfg_t *hb_led = NULL;
     bsp_fault_info_t fault = {
         .type = BSP_FAULT_NONE,
         .pc = 0u,
@@ -327,7 +68,6 @@ int app_run(uint32_t max_cycles)
         .err = KEEL_OK,
     };
 
-    g_max_cycles = max_cycles;
     core_assert_set_handler(app_assert_handler);
 
     /* Stage 1: Clock tree, core timebase, early hardware prep */
@@ -350,7 +90,11 @@ int app_run(uint32_t max_cycles)
     LOG_I(APP_TAG, "Clock : %s", bsp_clock_desc());
     if (bsp_last_fault(&fault))
     {
-        app_log_last_fault(&fault);
+        LOG_W(APP_TAG,
+              "Previous fault: %s (pc=0x%08lX lr=0x%08lX psr=0x%08lX err=%s)",
+              app_fault_type_str(fault.type), (unsigned long)fault.pc,
+              (unsigned long)fault.lr, (unsigned long)fault.psr,
+              keel_err_str(fault.err));
     }
     app_print_fw_info();
 
@@ -362,22 +106,51 @@ int app_run(uint32_t max_cycles)
               keel_err_str(err));
         return (int)err;
     }
-
-    g_hb_led = bsp_heartbeat_led();
     LOG_I(APP_TAG, "[Stage 3] Board devices ready");
 
-    /* Stage 4: Initialize middleware state and launch RTOS or baremetal loop */
-    err = app_init_kv();
+    err = kv_store_init(&g_kv, g_kv_slots, APP_KV_CAPACITY);
     if (err != KEEL_OK)
     {
-        LOG_E(APP_TAG, "[Stage 4] KV store init failed: %s", keel_err_str(err));
+        return (int)err;
+    }
+    err = kv_set_u32(&g_kv, APP_KV_KEY_HB_PERIOD, APP_HEARTBEAT_PERIOD_MS);
+    if (err != KEEL_OK)
+    {
         return (int)err;
     }
 
-    if (osal_has_multitask())
+    /* Stage 4: Baremetal periodic heartbeat loop */
+    hb_led = bsp_heartbeat_led();
+    LOG_I(APP_TAG, "[Stage 4] Entering baremetal periodic loop (period=%lu ms)",
+          (unsigned long)APP_HEARTBEAT_PERIOD_MS);
+
+    last_wake_ms = osal_get_tick_ms();
+    while ((max_cycles == 0u) || (cycle < max_cycles))
     {
-        return app_run_rtos();
+        cycle++;
+        bsp_watchdog_kick();
+
+        if (hb_led != NULL)
+        {
+            err = drv_led_toggle(hb_led);
+            if (err != KEEL_OK)
+            {
+                LOG_W(APP_TAG, "Heartbeat LED toggle failed: %s",
+                      keel_err_str(err));
+            }
+        }
+
+        LOG_I(APP_TAG, "heartbeat #%lu (uptime=%lu ms)", (unsigned long)cycle,
+              (unsigned long)osal_get_tick_ms());
+
+        if (kv_get_u32(&g_kv, APP_KV_KEY_HB_PERIOD, &period_ms) != KEEL_OK)
+        {
+            period_ms = APP_HEARTBEAT_PERIOD_MS;
+        }
+        osal_delay_until(&last_wake_ms, period_ms);
     }
 
-    return app_run_baremetal(max_cycles);
+    LOG_I(APP_TAG, "Completed %lu cycles, exiting cleanly",
+          (unsigned long)cycle);
+    return 0;
 }

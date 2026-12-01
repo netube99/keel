@@ -61,6 +61,7 @@ else()
     )
 endif()
 
+# Zone A (OS-agnostic): core, hal, drivers, portable middleware never link freertos_kernel
 add_library(keel_drivers STATIC
     drivers/led.c
 )
@@ -84,8 +85,15 @@ target_link_libraries(keel_middleware
         project_warnings
 )
 
+# Zone B (app): in FreeRTOS builds, app/ may call native FreeRTOS APIs directly
+if(KEEL_OSAL_BACKEND STREQUAL "freertos" AND EXISTS "${CMAKE_SOURCE_DIR}/app/app_freertos.c")
+    set(KEEL_APP_SRCS app/app_freertos.c)
+else()
+    set(KEEL_APP_SRCS app/app.c)
+endif()
+
 add_library(keel_app STATIC
-    app/app.c
+    ${KEEL_APP_SRCS}
 )
 target_link_libraries(keel_app
     PUBLIC
@@ -96,6 +104,12 @@ target_link_libraries(keel_app
     PRIVATE
         project_warnings
 )
+if(KEEL_OSAL_BACKEND STREQUAL "freertos" AND TARGET freertos_kernel)
+    target_link_libraries(keel_app
+        PRIVATE
+            freertos_kernel
+    )
+endif()
 
 if(BOARD STREQUAL "host_sim")
     enable_testing()
