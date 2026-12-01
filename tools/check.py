@@ -499,13 +499,17 @@ def run_template_check() -> int:
         print("ERROR: tools/init_project.py not found", file=sys.stderr)
         return 1
 
-    rc = _run_template_variant(init_script, keep_rtos=False)
-    if rc != 0:
-        return rc
+    preset_names = {p.name for p in discover_presets()}
+    if "host_sim" in preset_names:
+        rc = _run_template_variant(init_script, keep_rtos=False)
+        if rc != 0:
+            return rc
 
-    if (ROOT_DIR / "bsp" / "rtos" / "freertos").exists() and (
-        ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c"
-    ).exists():
+    if (
+        "host_sim_freertos" in preset_names
+        and (ROOT_DIR / "bsp" / "rtos" / "freertos").exists()
+        and (ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c").exists()
+    ):
         rc = _run_template_variant(init_script, keep_rtos=True)
         if rc != 0:
             return rc
