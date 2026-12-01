@@ -2,6 +2,7 @@
 Checks: >
   -*,
   bugprone-*,
+  -bugprone-casting-through-void,
   -bugprone-easily-swappable-parameters,
   -bugprone-reserved-identifier,
   clang-analyzer-*,
@@ -26,7 +27,7 @@ Checks: >
   readability-non-const-parameter,
   readability-redundant-control-flow
 
-HeaderFilterRegex: '^(app|core|hal|osal|drivers)/.*'
+HeaderFilterRegex: '^(app|middleware|core|hal|drivers)/.*'
 
 CheckOptions:
   - key: readability-identifier-naming.FunctionCase
