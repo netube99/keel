@@ -1,6 +1,6 @@
 # keel — MCU Software Development Framework
 
-A restrained, vendor- and OS-decoupled C17 firmware architecture with 6-layer flat unidirectional layering (`app/` → `middleware/` → `drivers/` → `hal/` → `core/` + orthogonal `bsp/`) and dual-target, dual-OSAL verification:
+A restrained, vendor- and OS-decoupled C17 firmware architecture with 5-layer flat unidirectional layering (`app/` → `middleware/` → `drivers/` → `core/` + orthogonal `bsp/`, no global `hal/` layer — reusable drivers use self-contained `*_ops_t` dependency inversion) and dual-target, dual-OSAL verification:
 
 - `host_sim`: Native host simulation target (baremetal OSAL, architecture decoupling gate)
 - `host_sim_freertos`: Native host simulation running **FreeRTOS-Kernel V11.3.3 LTS** (POSIX port)

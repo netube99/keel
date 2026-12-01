@@ -2,14 +2,11 @@
 #include "core/err.h"
 #include "core/fw_info.h"
 #include "core/log.h"
+#include "core/osal.h"
 #include "core/ringbuf.h"
 #include "core/types.h"
 #include "drivers/led.h"
-#include "hal/gpio.h"
-#include "hal/time.h"
-#include "hal/uart.h"
 #include "host_port.h"
-#include "hal/osal.h"
 #include "middleware/kv.h"
 #include "bsp/bsp.h"
 
@@ -175,100 +172,119 @@ static void test_ringbuf(void)
     TEST_ASSERT(ringbuf_avail(&rb) == 0u);
 }
 
-static void test_led_and_gpio(void)
+typedef struct
 {
-    static const hal_gpio_dev_t gpio_hi = {
-        .name = "TEST_HI",
-        .pin_id = 4u,
-        .initial_high = false,
-    };
-    static const hal_gpio_dev_t gpio_lo = {
-        .name = "TEST_LO",
-        .pin_id = 5u,
-        .initial_high = true,
-    };
-    static const drv_led_cfg_t led_hi = {
-        .gpio = &gpio_hi,
-        .active_low = false,
-    };
-    static const drv_led_cfg_t led_lo = {
-        .gpio = &gpio_lo,
-        .active_low = true,
-    };
-    hal_gpio_level_t lvl = HAL_GPIO_LEVEL_LOW;
+    bool level_high;
+    uint32_t init_calls;
+    uint32_t write_calls;
+    uint32_t toggle_calls;
+} test_led_hw_t;
 
-    TEST_ASSERT(drv_led_init(NULL) == KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(drv_led_init(&led_hi) == KEEL_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == KEEL_OK);
-    TEST_ASSERT(lvl == HAL_GPIO_LEVEL_LOW);
-
-    TEST_ASSERT(drv_led_set(&led_hi, true) == KEEL_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == KEEL_OK);
-    TEST_ASSERT(lvl == HAL_GPIO_LEVEL_HIGH);
-
-    TEST_ASSERT(drv_led_toggle(&led_hi) == KEEL_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == KEEL_OK);
-    TEST_ASSERT(lvl == HAL_GPIO_LEVEL_LOW);
-
-    TEST_ASSERT(drv_led_init(&led_lo) == KEEL_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_lo, &lvl) == KEEL_OK);
-    TEST_ASSERT(lvl == HAL_GPIO_LEVEL_HIGH);
-
-    TEST_ASSERT(drv_led_set(&led_lo, true) == KEEL_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_lo, &lvl) == KEEL_OK);
-    TEST_ASSERT(lvl == HAL_GPIO_LEVEL_LOW);
+static keel_err_t test_led_hw_init(void *ctx)
+{
+    test_led_hw_t *hw = (test_led_hw_t *)ctx;
+    if (hw == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+    hw->init_calls++;
+    return KEEL_OK;
 }
 
-static void test_uart_and_time(void)
+static keel_err_t test_led_hw_write(void *ctx, bool level_high)
 {
-    uint8_t rx_buf[16];
-    ringbuf_t rx_rb;
-    const hal_uart_dev_t uart = {
-        .id = 0u,
-        .name = "test_uart",
-        .rx_rb = &rx_rb,
+    test_led_hw_t *hw = (test_led_hw_t *)ctx;
+    if (hw == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+    hw->level_high = level_high;
+    hw->write_calls++;
+    return KEEL_OK;
+}
+
+static keel_err_t test_led_hw_toggle(void *ctx)
+{
+    test_led_hw_t *hw = (test_led_hw_t *)ctx;
+    if (hw == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+    hw->level_high = !hw->level_high;
+    hw->toggle_calls++;
+    return KEEL_OK;
+}
+
+static void test_led_driver(void)
+{
+    static const drv_led_ops_t ops_with_toggle = {
+        .init = test_led_hw_init,
+        .write = test_led_hw_write,
+        .toggle = test_led_hw_toggle,
     };
-    const hal_uart_dev_t uart_tx_only = {
-        .id = 1u,
-        .name = "tx_only",
-        .rx_rb = NULL,
+    static const drv_led_ops_t ops_write_only = {
+        .init = NULL,
+        .write = test_led_hw_write,
+        .toggle = NULL,
     };
-    const uint8_t payload[2] = {(uint8_t)'o', (uint8_t)'k'};
-    uint8_t rx_out[4] = {0u};
-    size_t nread = 0u;
+    test_led_hw_t hw_hi = {false, 0u, 0u, 0u};
+    test_led_hw_t hw_lo = {false, 0u, 0u, 0u};
+    drv_led_t led_hi = {
+        .ops = &ops_with_toggle,
+        .ctx = &hw_hi,
+        .active_low = false,
+        .is_on = false,
+    };
+    drv_led_t led_lo = {
+        .ops = &ops_write_only,
+        .ctx = &hw_lo,
+        .active_low = true,
+        .is_on = false,
+    };
+    drv_led_t led_invalid = {
+        .ops = NULL,
+        .ctx = NULL,
+        .active_low = false,
+        .is_on = false,
+    };
+
+    TEST_ASSERT(drv_led_init(NULL) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(drv_led_init(&led_invalid) == KEEL_ERR_INVALID_ARG);
+
+    /* Active-high LED with explicit init & hardware toggle callback */
+    TEST_ASSERT(drv_led_init(&led_hi) == KEEL_OK);
+    TEST_ASSERT(hw_hi.init_calls == 1u);
+    TEST_ASSERT(!hw_hi.level_high);
+    TEST_ASSERT(!led_hi.is_on);
+
+    TEST_ASSERT(drv_led_set(&led_hi, true) == KEEL_OK);
+    TEST_ASSERT(hw_hi.level_high);
+    TEST_ASSERT(led_hi.is_on);
+
+    TEST_ASSERT(drv_led_toggle(&led_hi) == KEEL_OK);
+    TEST_ASSERT(hw_hi.toggle_calls == 1u);
+    TEST_ASSERT(!hw_hi.level_high);
+    TEST_ASSERT(!led_hi.is_on);
+
+    /* Active-low LED using software fallback toggle (init/toggle == NULL) */
+    TEST_ASSERT(drv_led_init(&led_lo) == KEEL_OK);
+    TEST_ASSERT(hw_lo.level_high);
+    TEST_ASSERT(!led_lo.is_on);
+
+    TEST_ASSERT(drv_led_set(&led_lo, true) == KEEL_OK);
+    TEST_ASSERT(!hw_lo.level_high);
+    TEST_ASSERT(led_lo.is_on);
+
+    TEST_ASSERT(drv_led_toggle(&led_lo) == KEEL_OK);
+    TEST_ASSERT(hw_lo.level_high);
+    TEST_ASSERT(!led_lo.is_on);
+}
+
+static void test_time_and_osal_delay(void)
+{
     uint32_t last_wake = 0u;
 
-    TEST_ASSERT(ringbuf_init(&rx_rb, rx_buf, sizeof(rx_buf)) == KEEL_OK);
-    TEST_ASSERT(hal_uart_init(NULL, 115200u) == KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_init(&uart, 115200u) == KEEL_OK);
-    TEST_ASSERT(hal_uart_write(NULL, payload, 2u, 0u) == KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_write(&uart, payload, 0u, 0u) == KEEL_OK);
-    TEST_ASSERT(hal_uart_write(&uart, payload, 2u, 0u) == KEEL_OK);
-
-    TEST_ASSERT(hal_uart_read(NULL, rx_out, 2u, &nread, 0u) ==
-                KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_read(&uart, NULL, 2u, &nread, 0u) ==
-                KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, NULL, 0u) ==
-                KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 0u, &nread, 0u) == KEEL_OK);
-    TEST_ASSERT(hal_uart_read(&uart_tx_only, rx_out, 2u, &nread, 0u) ==
-                KEEL_ERR_NOT_SUPPORTED);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, &nread, 0u) ==
-                KEEL_ERR_TIMEOUT);
-    TEST_ASSERT(nread == 0u);
-    TEST_ASSERT(ringbuf_write(&rx_rb, payload, 2u) == 2u);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 4u, &nread, 0u) == KEEL_OK);
-    TEST_ASSERT(nread == 2u);
-    TEST_ASSERT((rx_out[0] == (uint8_t)'o') && (rx_out[1] == (uint8_t)'k'));
-
-    /* Deterministic fake-tick tests including UART read timeout & wraparound */
-    host_time_set_fake_mode(true, 0xFFFFFFFCu);
-    TEST_ASSERT(ringbuf_push(&rx_rb, (uint8_t)'A') == KEEL_OK);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, &nread, 5u) ==
-                KEEL_ERR_TIMEOUT);
-    TEST_ASSERT((nread == 1u) && (rx_out[0] == (uint8_t)'A'));
-
+    /* Deterministic fake-tick tests including 32-bit wraparound */
     host_time_set_fake_mode(true, 0xFFFFFFFCu);
     last_wake = osal_get_tick_ms();
     host_time_advance_ms(2u);
@@ -282,7 +298,7 @@ static void test_uart_and_time(void)
     TEST_ASSERT(last_wake == 31u);
     host_time_set_fake_mode(false, 0u);
 
-    TEST_ASSERT(hal_time_init() == KEEL_OK);
+    TEST_ASSERT(host_time_init() == KEEL_OK);
 }
 
 static void test_assert_mechanism(void)
@@ -445,8 +461,8 @@ int main(void)
     test_fw_info();
     test_log();
     test_ringbuf();
-    test_led_and_gpio();
-    test_uart_and_time();
+    test_led_driver();
+    test_time_and_osal_delay();
     test_kv_store();
     test_osal_sync();
     test_rtos_concurrency();

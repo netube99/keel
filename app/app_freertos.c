@@ -5,9 +5,9 @@
 #include "core/err.h"
 #include "core/fw_info.h"
 #include "core/log.h"
+#include "core/osal.h"
 #include "core/types.h"
 #include "drivers/led.h"
-#include "hal/osal.h"
 #include "middleware/kv.h"
 
 #include "FreeRTOS.h"
@@ -55,7 +55,7 @@ static StackType_t g_worker_stack[APP_TASK_STACK_WORDS];
 static StackType_t g_hb_stack[APP_TASK_STACK_WORDS];
 static StackType_t g_telemetry_stack[APP_TASK_STACK_WORDS];
 
-static const drv_led_cfg_t *g_hb_led = NULL;
+static drv_led_t *g_hb_led = NULL;
 static uint32_t g_max_cycles = 0u;
 
 static void app_assert_handler(const char *file, uint32_t line,

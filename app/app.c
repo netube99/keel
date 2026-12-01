@@ -5,9 +5,9 @@
 #include "core/err.h"
 #include "core/fw_info.h"
 #include "core/log.h"
+#include "core/osal.h"
 #include "core/types.h"
 #include "drivers/led.h"
-#include "hal/osal.h"
 #include "middleware/kv.h"
 
 #define APP_TAG "app"
@@ -59,7 +59,7 @@ int app_run(uint32_t max_cycles)
     uint32_t cycle = 0u;
     uint32_t last_wake_ms = 0u;
     uint32_t period_ms = APP_HEARTBEAT_PERIOD_MS;
-    const drv_led_cfg_t *hb_led = NULL;
+    drv_led_t *hb_led = NULL;
     bsp_fault_info_t fault = {
         .type = BSP_FAULT_NONE,
         .pc = 0u,

@@ -1,5 +1,5 @@
-#include "hal/time.h"
 #include "host_port.h"
+#include "core/osal_port.h"
 
 #include <errno.h>
 #include <time.h>
@@ -25,7 +25,7 @@ void host_time_advance_ms(uint32_t delta_ms)
     g_fake_ms += delta_ms;
 }
 
-keel_err_t hal_time_init(void)
+keel_err_t host_time_init(void)
 {
     if (clock_gettime(CLOCK_MONOTONIC, &g_start_ts) != 0)
     {
@@ -35,7 +35,7 @@ keel_err_t hal_time_init(void)
     return KEEL_OK;
 }
 
-uint32_t hal_time_get_ms(void)
+uint32_t osal_port_tick_ms(void)
 {
     struct timespec now;
 
@@ -54,7 +54,7 @@ uint32_t hal_time_get_ms(void)
     return (uint32_t)(timespec_to_ms(&now) - timespec_to_ms(&g_start_ts));
 }
 
-void hal_time_delay_ms(uint32_t ms)
+void osal_port_delay_ms(uint32_t ms)
 {
     struct timespec req;
 

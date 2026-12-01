@@ -54,7 +54,6 @@ target_link_libraries(firmware
         keel_app
         keel_middleware
         keel_drivers
-        keel_hal
         keel_core
 )
 

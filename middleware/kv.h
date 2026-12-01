@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "core/err.h"
 #include "core/types.h"
-#include "hal/osal.h"
+#include "core/osal.h"
 
 #ifdef __cplusplus
 extern "C"

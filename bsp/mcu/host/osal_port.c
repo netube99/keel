@@ -1,4 +1,4 @@
-#include "hal/osal_port.h"
+#include "core/osal_port.h"
 
 #include <sched.h>
 

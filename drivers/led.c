@@ -1,51 +1,70 @@
 #include "drivers/led.h"
 #include <stddef.h>
 
-keel_err_t drv_led_init(const drv_led_cfg_t *led)
+static bool drv_led_is_valid(const drv_led_t *led)
+{
+    return (led != NULL) && (led->ops != NULL) && (led->ops->write != NULL);
+}
+
+keel_err_t drv_led_init(drv_led_t *led)
 {
     keel_err_t err = KEEL_OK;
 
-    if ((led == NULL) || (led->gpio == NULL))
+    if (!drv_led_is_valid(led))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
-    err = hal_gpio_init(led->gpio);
-    if (err != KEEL_OK)
+    if (led->ops->init != NULL)
     {
-        return err;
+        err = led->ops->init(led->ctx);
+        if (err != KEEL_OK)
+        {
+            return err;
+        }
     }
 
     return drv_led_set(led, false);
 }
 
-keel_err_t drv_led_set(const drv_led_cfg_t *led, bool on)
+keel_err_t drv_led_set(drv_led_t *led, bool on)
 {
-    hal_gpio_level_t level = HAL_GPIO_LEVEL_LOW;
+    bool level_high = false;
+    keel_err_t err = KEEL_OK;
 
-    if ((led == NULL) || (led->gpio == NULL))
+    if (!drv_led_is_valid(led))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
-    if (led->active_low)
+    level_high = led->active_low ? (!on) : on;
+    err = led->ops->write(led->ctx, level_high);
+    if (err == KEEL_OK)
     {
-        level = on ? HAL_GPIO_LEVEL_LOW : HAL_GPIO_LEVEL_HIGH;
-    }
-    else
-    {
-        level = on ? HAL_GPIO_LEVEL_HIGH : HAL_GPIO_LEVEL_LOW;
+        led->is_on = on;
     }
 
-    return hal_gpio_write(led->gpio, level);
+    return err;
 }
 
-keel_err_t drv_led_toggle(const drv_led_cfg_t *led)
+keel_err_t drv_led_toggle(drv_led_t *led)
 {
-    if ((led == NULL) || (led->gpio == NULL))
+    keel_err_t err = KEEL_OK;
+
+    if (!drv_led_is_valid(led))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
-    return hal_gpio_toggle(led->gpio);
+    if (led->ops->toggle != NULL)
+    {
+        err = led->ops->toggle(led->ctx);
+        if (err == KEEL_OK)
+        {
+            led->is_on = !led->is_on;
+        }
+        return err;
+    }
+
+    return drv_led_set(led, !led->is_on);
 }

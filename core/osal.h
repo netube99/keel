@@ -1,5 +1,5 @@
-#ifndef HAL_OSAL_H
-#define HAL_OSAL_H
+#ifndef CORE_OSAL_H
+#define CORE_OSAL_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -117,4 +117,4 @@ CORE_NODISCARD keel_err_t osal_sem_give_from_isr(osal_sem_t *sem);
 }
 #endif
 
-#endif /* HAL_OSAL_H */
+#endif /* CORE_OSAL_H */

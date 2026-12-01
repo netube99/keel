@@ -3,9 +3,17 @@
 #include "mcu_port.h"
 #include "board_rev_cfg.h"
 #include "core/log.h"
-#include "hal/time.h"
+#include "core/osal.h"
 
-static const hal_uart_dev_t g_diag_uart = {
+typedef struct
+{
+    gpio_type *port;
+    uint16_t pin;
+    crm_periph_clock_type clk;
+    bool initial_high;
+} board_led_pin_t;
+
+static const at32l021_uart_cfg_t g_diag_uart = {
     .usart = BOARD_DIAG_USART,
     .usart_clk = BOARD_DIAG_USART_CLK,
     .tx_port = BOARD_DIAG_TX_PORT,
@@ -18,39 +26,103 @@ static const hal_uart_dev_t g_diag_uart = {
     .rx_pin_source = BOARD_DIAG_RX_PIN_SOURCE,
     .rx_mux = BOARD_DIAG_RX_MUX,
     .rx_gpio_clk = BOARD_DIAG_RX_GPIO_CLK,
-    .rx_rb = NULL,
 };
 
-static const hal_gpio_dev_t g_hb_gpio = {
+static board_led_pin_t g_hb_led_pin = {
     .port = BOARD_HB_LED_PORT,
     .pin = BOARD_HB_LED_PIN,
-    .crm_clk = BOARD_HB_LED_CLK,
-    .mode = GPIO_MODE_OUTPUT,
-    .pull = GPIO_PULL_NONE,
-    .out_type = GPIO_OUTPUT_PUSH_PULL,
-    .drive = GPIO_DRIVE_STRENGTH_STRONGER,
+    .clk = BOARD_HB_LED_CLK,
     .initial_high = BOARD_HB_LED_ACTIVE_LOW,
 };
 
-static const hal_gpio_dev_t g_st_gpio = {
+static board_led_pin_t g_st_led_pin = {
     .port = BOARD_ST_LED_PORT,
     .pin = BOARD_ST_LED_PIN,
-    .crm_clk = BOARD_ST_LED_CLK,
-    .mode = GPIO_MODE_OUTPUT,
-    .pull = GPIO_PULL_NONE,
-    .out_type = GPIO_OUTPUT_PUSH_PULL,
-    .drive = GPIO_DRIVE_STRENGTH_STRONGER,
+    .clk = BOARD_ST_LED_CLK,
     .initial_high = BOARD_ST_LED_ACTIVE_LOW,
 };
 
-static const drv_led_cfg_t g_hb_led = {
-    .gpio = &g_hb_gpio,
-    .active_low = BOARD_HB_LED_ACTIVE_LOW,
+static keel_err_t board_led_pin_init(void *ctx)
+{
+    const board_led_pin_t *pin = (const board_led_pin_t *)ctx;
+    gpio_init_type init_cfg;
+
+    if ((pin == NULL) || (pin->port == NULL))
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    crm_periph_clock_enable(pin->clk, TRUE);
+    if (pin->initial_high)
+    {
+        pin->port->scr = pin->pin;
+    }
+    else
+    {
+        pin->port->clr = pin->pin;
+    }
+
+    gpio_default_para_init(&init_cfg);
+    init_cfg.gpio_drive_strength = GPIO_DRIVE_STRENGTH_STRONGER;
+    init_cfg.gpio_out_type = GPIO_OUTPUT_PUSH_PULL;
+    init_cfg.gpio_mode = GPIO_MODE_OUTPUT;
+    init_cfg.gpio_pins = pin->pin;
+    init_cfg.gpio_pull = GPIO_PULL_NONE;
+    gpio_init(pin->port, &init_cfg);
+    return KEEL_OK;
+}
+
+static keel_err_t board_led_pin_write(void *ctx, bool level_high)
+{
+    const board_led_pin_t *pin = (const board_led_pin_t *)ctx;
+
+    if ((pin == NULL) || (pin->port == NULL))
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    if (level_high)
+    {
+        pin->port->scr = pin->pin;
+    }
+    else
+    {
+        pin->port->clr = pin->pin;
+    }
+    return KEEL_OK;
+}
+
+static keel_err_t board_led_pin_toggle(void *ctx)
+{
+    const board_led_pin_t *pin = (const board_led_pin_t *)ctx;
+
+    if ((pin == NULL) || (pin->port == NULL))
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    pin->port->togr = pin->pin;
+    return KEEL_OK;
+}
+
+static const drv_led_ops_t g_board_led_ops = {
+    .init = board_led_pin_init,
+    .write = board_led_pin_write,
+    .toggle = board_led_pin_toggle,
 };
 
-static const drv_led_cfg_t g_st_led = {
-    .gpio = &g_st_gpio,
+static drv_led_t g_hb_led = {
+    .ops = &g_board_led_ops,
+    .ctx = &g_hb_led_pin,
+    .active_low = BOARD_HB_LED_ACTIVE_LOW,
+    .is_on = false,
+};
+
+static drv_led_t g_st_led = {
+    .ops = &g_board_led_ops,
+    .ctx = &g_st_led_pin,
     .active_low = BOARD_ST_LED_ACTIVE_LOW,
+    .is_on = false,
 };
 
 static at32l021_clk_src_t g_clk_src = AT32L021_CLK_SRC_HEXT;
@@ -76,15 +148,16 @@ keel_err_t bsp_stage1_early_init(void)
     wdt_counter_reload();
     wdt_enable();
 
-    return hal_time_init();
+    return at32l021_port_time_init();
 }
 
 static void board_log_uart_sink(const char *data, size_t len, const void *ctx)
 {
-    const hal_uart_dev_t *uart = (const hal_uart_dev_t *)ctx;
+    const at32l021_uart_cfg_t *uart = (const at32l021_uart_cfg_t *)ctx;
     if (uart != NULL)
     {
-        if (hal_uart_write(uart, (const uint8_t *)data, len, 100u) != KEEL_OK)
+        if (at32l021_uart_write(uart, (const uint8_t *)data, len, 100u) !=
+            KEEL_OK)
         {
             return;
         }
@@ -93,13 +166,13 @@ static void board_log_uart_sink(const char *data, size_t len, const void *ctx)
 
 keel_err_t bsp_stage2_diag_init(void)
 {
-    keel_err_t err = hal_uart_init(&g_diag_uart, BOARD_DIAG_UART_BAUDRATE);
+    keel_err_t err = at32l021_uart_init(&g_diag_uart, BOARD_DIAG_UART_BAUDRATE);
     if (err != KEEL_OK)
     {
         return err;
     }
 
-    log_init(board_log_uart_sink, &g_diag_uart, hal_time_get_ms);
+    log_init(board_log_uart_sink, &g_diag_uart, osal_get_tick_ms);
     log_set_level(LOG_LEVEL_INFO);
     return KEEL_OK;
 }
@@ -121,7 +194,7 @@ keel_err_t bsp_stage3_device_init(void)
     return drv_led_set(&g_st_led, true);
 }
 
-const drv_led_cfg_t *bsp_heartbeat_led(void)
+drv_led_t *bsp_heartbeat_led(void)
 {
     return &g_hb_led;
 }
