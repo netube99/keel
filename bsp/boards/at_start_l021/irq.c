@@ -30,7 +30,7 @@ void NMI_Handler(void) /* NOLINT(readability-identifier-naming) */
     g_fault_rec.pc = 0u;
     g_fault_rec.lr = 0u;
     g_fault_rec.psr = 0u;
-    g_fault_rec.err = (int32_t)ERR_FAIL;
+    g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
     NVIC_SystemReset();
 }
 
@@ -41,7 +41,7 @@ void at32l021_hardfault_save(const uint32_t *frame)
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
     g_fault_rec.type = (uint32_t)BSP_FAULT_HARDFAULT;
-    g_fault_rec.err = (int32_t)ERR_FAIL;
+    g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
 
     if ((addr >= SRAM_BASE_ADDR) && (addr <= (SRAM_END_ADDR - 32u)) &&
         ((addr & 3u) == 0u))
@@ -89,7 +89,7 @@ void PendSV_Handler(void) /* NOLINT(readability-identifier-naming) */
 }
 #endif
 
-void at32l021_save_fatal_fault(err_t err, uint32_t lr)
+void at32l021_save_fatal_fault(keel_err_t err, uint32_t lr)
 {
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
@@ -114,7 +114,7 @@ bool at32l021_consume_last_fault(bsp_fault_info_t *out_info)
         out_info->pc = g_fault_rec.pc;
         out_info->lr = g_fault_rec.lr;
         out_info->psr = g_fault_rec.psr;
-        out_info->err = (err_t)g_fault_rec.err;
+        out_info->err = (keel_err_t)g_fault_rec.err;
     }
     g_fault_rec.magic = 0u;
     g_fault_rec.magic_inv = 0u;

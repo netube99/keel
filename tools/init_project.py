@@ -11,15 +11,18 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 KEEP_BOARDS = {"host_sim"}
-KEEP_MCUS = {"host"}
-KEEP_PRESETS = {"host_sim"}
-COPY_IGNORE_TOP = {".git", "build", "__pycache__"}
+KEEP_MCUS = {"common", "host"}
+KEEP_PRESETS_BASE = {"host_sim"}
+KEEP_PRESETS_RTOS = {"host_sim", "host_sim_freertos"}
+COPY_IGNORE_TOP = {"build"}
+COPY_IGNORE_ALL = {".git", "__pycache__"}
 
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
@@ -42,7 +45,7 @@ static void app_assert_handler(const char *file, uint32_t line,
 {
     LOG_E(APP_TAG, "ASSERT FAILED: %s (%s:%lu)", expr, file,
           (unsigned long)line);
-    bsp_fatal(ERR_FAIL);
+    bsp_fatal(KEEL_ERR_FAIL);
 }
 
 static void app_print_fw_info(void)
@@ -58,7 +61,7 @@ static void app_print_fw_info(void)
 
 int app_run(uint32_t max_cycles)
 {
-    err_t err = ERR_OK;
+    keel_err_t err = KEEL_OK;
     uint32_t cycle = 0u;
     uint32_t last_wake_ms = 0u;
     bsp_fault_info_t fault = {
@@ -66,21 +69,21 @@ int app_run(uint32_t max_cycles)
         .pc = 0u,
         .lr = 0u,
         .psr = 0u,
-        .err = ERR_OK,
+        .err = KEEL_OK,
     };
 
     core_assert_set_handler(app_assert_handler);
 
     /* Stage 1: Clock tree, core timebase, early hardware prep */
     err = bsp_stage1_early_init();
-    if (err != ERR_OK)
+    if (err != KEEL_OK)
     {
         return (int)err;
     }
 
     /* Stage 2: Diagnostic UART and logging sink */
     err = bsp_stage2_diag_init();
-    if (err != ERR_OK)
+    if (err != KEEL_OK)
     {
         return (int)err;
     }
@@ -96,9 +99,10 @@ int app_run(uint32_t max_cycles)
 
     /* Stage 3: Board/external devices & self-check */
     err = bsp_stage3_device_init();
-    if (err != ERR_OK)
+    if (err != KEEL_OK)
     {
-        LOG_E(APP_TAG, "[Stage 3] Board device init failed: %s", err_str(err));
+        LOG_E(APP_TAG, "[Stage 3] Board device init failed: %s",
+              keel_err_str(err));
         return (int)err;
     }
 
@@ -137,26 +141,107 @@ def _prune_dir_by_whitelist(base_dir: Path, keep_names: set[str]) -> list[str]:
 
 
 def _copy_template(src: Path, dst: Path) -> None:
+    src_resolved = src.resolve()
+
     def _ignore(directory: str, names: list[str]) -> set[str]:
-        if Path(directory).resolve() == src.resolve():
-            return COPY_IGNORE_TOP.intersection(names)
-        return {"__pycache__"}.intersection(names)
+        ignored = COPY_IGNORE_ALL.intersection(names)
+        if Path(directory).resolve() == src_resolved:
+            ignored = ignored.union(COPY_IGNORE_TOP.intersection(names))
+        return ignored
 
     shutil.copytree(src, dst, ignore=_ignore)
 
 
-def _update_presets(target: Path) -> None:
+def _is_git_repo(target: Path) -> bool:
+    if not shutil.which("git"):
+        return False
+    res = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=target,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0
+
+
+def _remove_git_submodules(target: Path, keep_tp: set[str]) -> list[str]:
+    removed: list[str] = []
+    gitmodules = target / ".gitmodules"
+    if not gitmodules.exists():
+        return removed
+
+    res = subprocess.run(
+        ["git", "config", "--file", str(gitmodules), "--get-regexp", r"^submodule\..*\.path$"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        return removed
+
+    for line in res.stdout.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        key, sub_path = parts
+        sub_name = key[len("submodule.") : -len(".path")]
+        rel_parts = Path(sub_path).parts
+        if len(rel_parts) >= 2 and rel_parts[0] == "third_party":
+            if rel_parts[1] in keep_tp:
+                continue
+
+        subprocess.run(
+            ["git", "submodule", "deinit", "-f", "--", sub_path],
+            cwd=target,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ["git", "rm", "-f", "--ignore-unmatch", "--", sub_path],
+            cwd=target,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        mod_path_res = subprocess.run(
+            ["git", "rev-parse", "--git-path", f"modules/{sub_name}"],
+            cwd=target,
+            capture_output=True,
+            text=True,
+        )
+        if mod_path_res.returncode == 0 and mod_path_res.stdout.strip():
+            mod_dir = Path(mod_path_res.stdout.strip())
+            if not mod_dir.is_absolute():
+                mod_dir = target / mod_dir
+            _remove_path(mod_dir)
+
+        _remove_path(target / sub_path)
+        removed.append(Path(sub_path).name)
+
+    if gitmodules.exists() and not gitmodules.read_text(encoding="utf-8").strip():
+        subprocess.run(
+            ["git", "rm", "-f", "--ignore-unmatch", "--", ".gitmodules"],
+            cwd=target,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if gitmodules.exists():
+            gitmodules.unlink()
+
+    return removed
+
+
+def _update_presets(target: Path, keep_presets: set[str]) -> None:
     presets_path = target / "CMakePresets.json"
     if not presets_path.exists():
         return
     data = json.loads(presets_path.read_text(encoding="utf-8"))
     if "configurePresets" in data:
         data["configurePresets"] = [
-            p for p in data["configurePresets"] if p.get("name") in KEEP_PRESETS
+            p for p in data["configurePresets"] if p.get("name") in keep_presets
         ]
     if "buildPresets" in data:
         data["buildPresets"] = [
-            p for p in data["buildPresets"] if p.get("name") in KEEP_PRESETS
+            p for p in data["buildPresets"] if p.get("name") in keep_presets
         ]
     presets_path.write_text(
         json.dumps(data, indent=2) + "\n", encoding="utf-8"
@@ -187,29 +272,56 @@ def init_project(
     target: Path,
     project_name: str,
     keep_app: bool,
+    keep_rtos: bool,
+    in_place: bool,
 ) -> int:
+    keep_tp = {"freertos_kernel"} if keep_rtos else set()
+    keep_presets = KEEP_PRESETS_RTOS if keep_rtos else KEEP_PRESETS_BASE
+
+    if keep_rtos and not (target / "third_party" / "freertos_kernel" / "tasks.c").exists():
+        print(
+            "ERROR: --keep-rtos requires third_party/freertos_kernel/tasks.c "
+            "(initialize submodules first)",
+            file=sys.stderr,
+        )
+        return 1
+
     removed_boards = _prune_dir_by_whitelist(
         target / "bsp" / "boards", KEEP_BOARDS
     )
     removed_mcus = _prune_dir_by_whitelist(target / "bsp" / "mcu", KEEP_MCUS)
-    removed_rtos = _prune_dir_by_whitelist(target / "bsp" / "rtos", set())
-    if (target / "bsp" / "rtos").exists():
-        shutil.rmtree(target / "bsp" / "rtos")
-    removed_tp = _prune_dir_by_whitelist(target / "third_party", set())
-    (target / "third_party").mkdir(exist_ok=True)
-    (target / "third_party" / ".gitkeep").write_text("", encoding="utf-8")
 
+    removed_rtos: list[str] = []
+    if not keep_rtos:
+        removed_rtos = _prune_dir_by_whitelist(target / "bsp" / "rtos", set())
+        if (target / "bsp" / "rtos").exists():
+            shutil.rmtree(target / "bsp" / "rtos")
+
+    removed_tp: list[str] = []
     gitmodules = target / ".gitmodules"
     removed_gitmodules = False
-    if gitmodules.exists():
-        gitmodules.unlink()
-        removed_gitmodules = True
+
+    if in_place and _is_git_repo(target):
+        removed_tp.extend(_remove_git_submodules(target, keep_tp))
+        removed_gitmodules = not gitmodules.exists()
+    else:
+        if gitmodules.exists():
+            gitmodules.unlink()
+            removed_gitmodules = True
+
+    for name in _prune_dir_by_whitelist(target / "third_party", keep_tp):
+        if name not in removed_tp:
+            removed_tp.append(name)
+
+    (target / "third_party").mkdir(exist_ok=True)
+    if not keep_rtos:
+        (target / "third_party" / ".gitkeep").write_text("", encoding="utf-8")
 
     build_dir = target / "build"
     if build_dir.exists():
         shutil.rmtree(build_dir)
 
-    _update_presets(target)
+    _update_presets(target, keep_presets)
     _update_project_name(target, project_name)
     if not keep_app:
         _reset_app(target)
@@ -221,6 +333,8 @@ def init_project(
         print(f"  Removed mcus       : {', '.join(removed_mcus)}")
     if removed_rtos:
         print(f"  Removed rtos       : {', '.join(removed_rtos)}")
+    elif keep_rtos:
+        print("  RTOS backend       : kept (freertos)")
     if removed_tp:
         print(f"  Removed third_party: {', '.join(removed_tp)}")
     if removed_gitmodules:
@@ -242,7 +356,7 @@ def main() -> int:
     mode.add_argument(
         "--in-place",
         action="store_true",
-        help="Strip demo boards/mcus/rtos/SDKs in the current repository",
+        help="Strip demo boards/mcus/SDKs in the current repository",
     )
     parser.add_argument(
         "--name",
@@ -253,6 +367,11 @@ def main() -> int:
         "--keep-app",
         action="store_true",
         help="Keep existing app/app.c instead of resetting to minimal skeleton",
+    )
+    parser.add_argument(
+        "--keep-rtos",
+        action="store_true",
+        help="Keep bsp/rtos/freertos, third_party/freertos_kernel, and host_sim_freertos preset",
     )
     parser.add_argument(
         "--force",
@@ -295,7 +414,13 @@ def main() -> int:
             shutil.rmtree(target)
         _copy_template(ROOT_DIR, target)
 
-    return init_project(target=target, project_name=args.name, keep_app=args.keep_app)
+    return init_project(
+        target=target,
+        project_name=args.name,
+        keep_app=args.keep_app,
+        keep_rtos=args.keep_rtos,
+        in_place=args.in_place,
+    )
 
 
 if __name__ == "__main__":

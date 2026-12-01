@@ -24,23 +24,23 @@ typedef struct
     uint32_t pc;
     uint32_t lr;
     uint32_t psr;
-    err_t err;
+    keel_err_t err;
 } bsp_fault_info_t;
 
 /**
  * @brief Stage 1: Clock tree, monotonic timebase, and early memory/watchdog setup.
  */
-CORE_NODISCARD err_t bsp_stage1_early_init(void);
+CORE_NODISCARD keel_err_t bsp_stage1_early_init(void);
 
 /**
  * @brief Stage 2: Diagnostic communication bus and core/log sink setup.
  */
-CORE_NODISCARD err_t bsp_stage2_diag_init(void);
+CORE_NODISCARD keel_err_t bsp_stage2_diag_init(void);
 
 /**
  * @brief Stage 3: Board-level and external peripheral setup & self-check.
  */
-CORE_NODISCARD err_t bsp_stage3_device_init(void);
+CORE_NODISCARD keel_err_t bsp_stage3_device_init(void);
 
 /**
  * @brief Return the primary heartbeat LED descriptor (valid after Stage 3).
@@ -72,7 +72,7 @@ void bsp_watchdog_kick(void);
  * @brief Handle an unrecoverable firmware error without returning.
  * @param err Error code that triggered the fatal halt.
  */
-CORE_NORETURN void bsp_fatal(err_t err);
+CORE_NORETURN void bsp_fatal(keel_err_t err);
 
 #ifdef __cplusplus
 }

@@ -1,8 +1,10 @@
 set(FREERTOS_SRC_DIR "${CMAKE_SOURCE_DIR}/third_party/freertos_kernel")
 
 if(NOT EXISTS "${FREERTOS_SRC_DIR}/tasks.c")
-    message(FATAL_ERROR "FreeRTOS-Kernel LTS not found at ${FREERTOS_SRC_DIR}")
+    message(FATAL_ERROR "FreeRTOS-Kernel not found at ${FREERTOS_SRC_DIR}")
 endif()
+
+set(FREERTOS_PORT_LIBS "")
 
 if(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
     set(FREERTOS_PORT_SRCS
@@ -12,8 +14,32 @@ if(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
     set(FREERTOS_PORT_INC
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0
     )
-    set(FREERTOS_PORT_LIBS at32l021_sdk)
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM0=1)
+elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM3")
+    set(FREERTOS_PORT_SRCS
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM3/port.c
+    )
+    set(FREERTOS_PORT_INC
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM3
+    )
+    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM3=1)
+elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM4F")
+    set(FREERTOS_PORT_SRCS
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F/port.c
+    )
+    set(FREERTOS_PORT_INC
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F
+    )
+    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM4F=1)
+elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM33_NTZ")
+    set(FREERTOS_PORT_SRCS
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure/port.c
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure/portasm.c
+    )
+    set(FREERTOS_PORT_INC
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure
+    )
+    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM33_NTZ=1)
 elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/ThirdParty/GCC/Posix/port.c
@@ -43,6 +69,10 @@ target_include_directories(freertos_kernel
     PUBLIC
         ${CMAKE_CURRENT_LIST_DIR}
 )
+
+if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}")
+    target_include_directories(freertos_kernel PRIVATE ${BOARD_DIR})
+endif()
 
 target_link_libraries(freertos_kernel
     PUBLIC

@@ -25,8 +25,8 @@ This firmware skeleton (`keel`) is designed for **restrained engineering** witho
    - `core/` has **zero** hardware or OS dependencies (C17 stdlib only).
    - `hal/` defines hardware peripheral contracts (`gpio.h`, `time.h`, `uart.h`) and OSAL (`osal.h`, `osal.c`, `osal_port.h`), depending only on `core/`.
    - `drivers/` implements chip-independent external/on-board device drivers (e.g., `led.h`/`led.c`), depending only on `hal/` and `core/`.
-   - `middleware/` implements stateful, reusable software subsystems (e.g., thread-safe static KV store `kv.h`/`kv.c`, filesystems, protocol stacks), depending only on `drivers/`, `hal/`, and `core/`.
-   - `app/`, `middleware/`, `core/`, `hal/`, and `drivers/` **must never** `#include` any vendor SDK, RTOS, or concrete board/MCU header (`bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`, `third_party/`).
+   - `middleware/` implements stateful, reusable software subsystems (e.g., thread-safe static KV store `kv.h`/`kv.c`, filesystems, protocol stacks), depending only on `drivers/`, `hal/`, and `core/`. Portable standalone libraries under `third_party/<lib>/` (zero MCU/RTOS dependency) may be exposed to `middleware/` adapters via CMake `SYSTEM` include directories behind an opt-in CMake option, provided they compile and pass tests on `host_sim`.
+   - `app/`, `middleware/`, `core/`, `hal/`, and `drivers/` **must never** `#include` any vendor SDK, RTOS, raw `third_party/...` path, or concrete board/MCU header (`bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`). Vendor-SDK-bundled or hardware-coupled stacks (e.g., vendor lwIP + EMAC drivers) belong in `bsp/boards/<board>/` or `bsp/mcu/<mcu>/` behind a narrow `bsp/bsp.h` contract.
    - `bsp/` is the sole hardware-aware boundary, split orthogonally into reusable MCU ports (`bsp/mcu/<mcu>/`) and board assembly (`bsp/boards/<board>/` + `revs/`).
 4. **Flat Layout**: Each layer keeps `.h` and `.c` side-by-side without redundant `include/<mod>/` + `src/` nesting or per-module `CMakeLists.txt`. Headers are included via repository-root paths (e.g., `#include "core/log.h"`, `#include "hal/gpio.h"`, `#include "drivers/led.h"`, `#include "bsp/bsp.h"`).
 

@@ -15,7 +15,7 @@ extern "C"
  * @note  Concurrency: Call once during Stage 1 initialization.
  * @note  ISR safety: NOT ISR-safe.
  */
-CORE_NODISCARD err_t hal_time_init(void);
+CORE_NODISCARD keel_err_t hal_time_init(void);
 
 /**
  * @brief Return monotonic milliseconds elapsed since @ref hal_time_init.

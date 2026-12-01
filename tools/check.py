@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import argparse
-import os
+import dataclasses
+import json
 import re
 import shutil
 import stat
@@ -27,18 +28,13 @@ TIDY_DIRS = (
     "bsp/boards/host_sim",
     "tests",
 )
-MCU_TIDY_DIRS = (
-    "bsp/mcu/at32l021",
-    "bsp/boards/at_start_l021",
-)
-RTOS_TIDY_DIRS = (
-    "bsp/rtos/freertos",
-)
 C_EXTENSIONS = {".c", ".h"}
 
 FORBIDDEN_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE
 )
+# Portable third-party middleware libraries (e.g., LittleFS, nanopb) are included
+# via CMake SYSTEM include dirs (e.g., "lfs.h"), never via "third_party/..." paths.
 FORBIDDEN_HEADER_PATTERNS = (
     re.compile(r"^at32"),
     re.compile(r"^stm32"),
@@ -78,6 +74,115 @@ LAYER_FORBIDDEN_INCLUDES: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"^bsp/"),
     ),
 }
+
+FIND_PROGRAM_RE = re.compile(r"find_program\(\s*\w+\s+([^\s\)]+)")
+
+
+@dataclasses.dataclass(frozen=True)
+class PresetInfo:
+    name: str
+    binary_dir: Path
+    board: str
+    board_rev: str
+    osal_backend: str
+    toolchain_file: Path | None
+
+
+def _expand_preset_vars(value: str, preset_name: str) -> str:
+    return value.replace("${sourceDir}", str(ROOT_DIR)).replace(
+        "${presetName}", preset_name
+    )
+
+
+def discover_presets() -> list[PresetInfo]:
+    presets_path = ROOT_DIR / "CMakePresets.json"
+    if not presets_path.exists():
+        return []
+    data = json.loads(presets_path.read_text(encoding="utf-8"))
+    result: list[PresetInfo] = []
+    for entry in data.get("configurePresets", []):
+        if entry.get("hidden", False):
+            continue
+        name = entry.get("name", "")
+        if not name:
+            continue
+        raw_bin = entry.get("binaryDir", f"${{sourceDir}}/build/{name}")
+        binary_dir = Path(_expand_preset_vars(raw_bin, name))
+        cache = entry.get("cacheVariables", {})
+        board = str(cache.get("BOARD", "host_sim"))
+        board_rev = str(cache.get("BOARD_REV", "1_0"))
+        osal_backend = str(cache.get("KEEL_OSAL_BACKEND", "baremetal"))
+        raw_tc = cache.get("CMAKE_TOOLCHAIN_FILE")
+        tc_path = (
+            Path(_expand_preset_vars(str(raw_tc), name)) if raw_tc else None
+        )
+        result.append(
+            PresetInfo(
+                name=name,
+                binary_dir=binary_dir,
+                board=board,
+                board_rev=board_rev,
+                osal_backend=osal_backend,
+                toolchain_file=tc_path,
+            )
+        )
+    return result
+
+
+def _required_toolchain_program(tc_path: Path) -> str | None:
+    if tc_path.exists():
+        text = tc_path.read_text(encoding="utf-8", errors="replace")
+        for match in FIND_PROGRAM_RE.finditer(text):
+            prog = match.group(1).strip('"\'')
+            if prog.endswith("gcc") or prog.endswith("clang"):
+                return prog
+    if "arm-none-eabi" in tc_path.name:
+        return "arm-none-eabi-gcc"
+    return None
+
+
+def preset_skip_reason(preset: PresetInfo) -> str | None:
+    if not (ROOT_DIR / "bsp" / "boards" / preset.board / "board.cmake").exists():
+        return f"board '{preset.board}' not present"
+    if preset.osal_backend == "freertos":
+        if not (ROOT_DIR / "bsp" / "rtos" / "freertos").exists():
+            return "bsp/rtos/freertos not present"
+        if not (ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c").exists():
+            return "third_party/freertos_kernel not initialized"
+    if preset.toolchain_file is not None:
+        prog = _required_toolchain_program(preset.toolchain_file)
+        if prog and not shutil.which(prog):
+            return f"cross-compiler '{prog}' not found in PATH"
+    return None
+
+
+def bsp_c_files_from_compile_db(
+    cc_db: Path, exclude_prefixes: tuple[str, ...] = ()
+) -> list[Path]:
+    entries = json.loads(cc_db.read_text(encoding="utf-8"))
+    bsp_root = (ROOT_DIR / "bsp").resolve()
+    seen: set[Path] = set()
+    files: list[Path] = []
+    for item in entries:
+        raw_file = item.get("file", "")
+        if not raw_file:
+            continue
+        p = Path(raw_file)
+        if not p.is_absolute():
+            p = Path(item.get("directory", str(ROOT_DIR))) / p
+        p = p.resolve()
+        if p.suffix != ".c" or p in seen or not p.exists():
+            continue
+        try:
+            p.relative_to(bsp_root)
+        except ValueError:
+            continue
+        rel_str = p.relative_to(ROOT_DIR).as_posix()
+        if any(rel_str.startswith(prefix) for prefix in exclude_prefixes):
+            continue
+        seen.add(p)
+        files.append(p)
+    return sorted(files)
 
 
 def iter_self_files(dirs: tuple[str, ...], exts: set[str]) -> list[Path]:
@@ -201,30 +306,128 @@ def run_lint(build_dir: Path, werror: bool) -> int:
     if rc != 0:
         return rc
 
-    if (
-        shutil.which("arm-none-eabi-gcc")
-        and (ROOT_DIR / "bsp/boards/at_start_l021").exists()
-    ):
-        mcu_build = ROOT_DIR / "build/at_start_l021_1_0"
-        if ensure_compile_commands(mcu_build, "at_start_l021") is None:
+    for preset in discover_presets():
+        if preset.name == "host_sim":
+            continue
+        reason = preset_skip_reason(preset)
+        if reason is not None:
+            print(f"[lint] SKIP {preset.name}: {reason}")
+            continue
+        preset_cc_db = ensure_compile_commands(preset.binary_dir, preset.name)
+        if preset_cc_db is None:
             return 1
-        mcu_files = iter_self_files(MCU_TIDY_DIRS, {".c"})
-        rc = _tidy_batch(clang_tidy, mcu_build, mcu_files, werror)
+        bsp_files = bsp_c_files_from_compile_db(
+            preset_cc_db,
+            exclude_prefixes=("bsp/mcu/host/", "bsp/boards/host_sim/"),
+        )
+        rc = _tidy_batch(clang_tidy, preset.binary_dir, bsp_files, werror)
         if rc != 0:
             return rc
 
-        if (ROOT_DIR / "bsp/rtos/freertos").exists():
-            rtos_build = ROOT_DIR / "build/at_start_l021_freertos_1_0"
-            if (
-                ensure_compile_commands(rtos_build, "at_start_l021_freertos")
-                is None
-            ):
-                return 1
-            rtos_files = iter_self_files(RTOS_TIDY_DIRS, {".c"})
-            rc = _tidy_batch(clang_tidy, rtos_build, rtos_files, werror)
-            if rc != 0:
-                return rc
+    return 0
 
+
+def _run_template_variant(
+    init_script: Path, keep_rtos: bool
+) -> int:
+    label_prefix = "template-rtos" if keep_rtos else "template-baremetal"
+    preset = "host_sim_freertos" if keep_rtos else "host_sim"
+    bin_dir = (
+        "build/host_sim_freertos_1_0" if keep_rtos else "build/host_sim_1_0"
+    )
+    cycles = "--cycles=3" if keep_rtos else "--cycles=2"
+
+    with tempfile.TemporaryDirectory(prefix=f"keel_{label_prefix}_") as tmp:
+        proj_dir = Path(tmp) / "clean_proj"
+        init_cmd = [
+            sys.executable,
+            str(init_script),
+            "--output",
+            str(proj_dir),
+            "--name",
+            "clean_proj",
+        ]
+        if keep_rtos:
+            init_cmd.append("--keep-rtos")
+
+        steps = [
+            ("init_project", init_cmd, ROOT_DIR),
+            ("check:all", [sys.executable, "tools/check.py", "all"], proj_dir),
+            (
+                "cmake:configure",
+                ["cmake", "--preset", preset, "-DENABLE_WERROR=ON"],
+                proj_dir,
+            ),
+            ("cmake:build", ["cmake", "--build", "--preset", preset], proj_dir),
+            (
+                f"{preset}:run",
+                [f"./{bin_dir}/host_sim_rev1_0", cycles],
+                proj_dir,
+            ),
+            (
+                "ctest",
+                ["ctest", "--test-dir", bin_dir, "--output-on-failure"],
+                proj_dir,
+            ),
+        ]
+
+        for label, cmd, cwd in steps:
+            res = subprocess.run(cmd, cwd=cwd)
+            if res.returncode != 0:
+                print(
+                    f"[{label_prefix}] FAILED at {label}", file=sys.stderr
+                )
+                return res.returncode
+
+        boards = sorted(
+            p.name for p in (proj_dir / "bsp" / "boards").iterdir() if p.is_dir()
+        )
+        if boards != ["host_sim"]:
+            print(
+                f"[{label_prefix}] FAILED: unexpected bsp/boards={boards}",
+                file=sys.stderr,
+            )
+            return 1
+
+        mcus = sorted(
+            p.name for p in (proj_dir / "bsp" / "mcu").iterdir() if p.is_dir()
+        )
+        if not set(mcus).issubset({"common", "host"}) or "host" not in mcus:
+            print(
+                f"[{label_prefix}] FAILED: unexpected bsp/mcu={mcus}",
+                file=sys.stderr,
+            )
+            return 1
+
+        if (proj_dir / ".gitmodules").exists():
+            print(
+                f"[{label_prefix}] FAILED: .gitmodules was not stripped",
+                file=sys.stderr,
+            )
+            return 1
+
+        if keep_rtos:
+            if not (proj_dir / "bsp" / "rtos" / "freertos").exists():
+                print(
+                    f"[{label_prefix}] FAILED: bsp/rtos/freertos missing",
+                    file=sys.stderr,
+                )
+                return 1
+            if (proj_dir / "third_party" / "freertos_kernel" / ".git").exists():
+                print(
+                    f"[{label_prefix}] FAILED: nested .git copied into output",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            if (proj_dir / "bsp" / "rtos").exists():
+                print(
+                    f"[{label_prefix}] FAILED: bsp/rtos was not stripped",
+                    file=sys.stderr,
+                )
+                return 1
+
+    print(f"[{label_prefix}] OK")
     return 0
 
 
@@ -234,94 +437,17 @@ def run_template_check() -> int:
         print("ERROR: tools/init_project.py not found", file=sys.stderr)
         return 1
 
-    with tempfile.TemporaryDirectory(prefix="keel_template_check_") as tmp:
-        proj_dir = Path(tmp) / "clean_proj"
-        steps = [
-            (
-                "init_project",
-                [
-                    sys.executable,
-                    str(init_script),
-                    "--output",
-                    str(proj_dir),
-                    "--name",
-                    "clean_proj",
-                ],
-                ROOT_DIR,
-            ),
-            (
-                "check:all",
-                [sys.executable, "tools/check.py", "all"],
-                proj_dir,
-            ),
-            (
-                "cmake:configure",
-                ["cmake", "--preset", "host_sim", "-DENABLE_WERROR=ON"],
-                proj_dir,
-            ),
-            (
-                "cmake:build",
-                ["cmake", "--build", "--preset", "host_sim"],
-                proj_dir,
-            ),
-            (
-                "host_sim:run",
-                ["./build/host_sim_1_0/host_sim_rev1_0", "--cycles=2"],
-                proj_dir,
-            ),
-            (
-                "ctest",
-                [
-                    "ctest",
-                    "--test-dir",
-                    "build/host_sim_1_0",
-                    "--output-on-failure",
-                ],
-                proj_dir,
-            ),
-        ]
+    rc = _run_template_variant(init_script, keep_rtos=False)
+    if rc != 0:
+        return rc
 
-        for label, cmd, cwd in steps:
-            res = subprocess.run(cmd, cwd=cwd)
-            if res.returncode != 0:
-                print(f"[template-check] FAILED at {label}", file=sys.stderr)
-                return res.returncode
+    if (ROOT_DIR / "bsp" / "rtos" / "freertos").exists() and (
+        ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c"
+    ).exists():
+        rc = _run_template_variant(init_script, keep_rtos=True)
+        if rc != 0:
+            return rc
 
-        boards = sorted(
-            p.name for p in (proj_dir / "bsp" / "boards").iterdir() if p.is_dir()
-        )
-        if boards != ["host_sim"]:
-            print(
-                f"[template-check] FAILED: unexpected bsp/boards={boards}",
-                file=sys.stderr,
-            )
-            return 1
-
-        mcus = sorted(
-            p.name for p in (proj_dir / "bsp" / "mcu").iterdir() if p.is_dir()
-        )
-        if mcus != ["host"]:
-            print(
-                f"[template-check] FAILED: unexpected bsp/mcu={mcus}",
-                file=sys.stderr,
-            )
-            return 1
-
-        if (proj_dir / "bsp" / "rtos").exists():
-            print(
-                "[template-check] FAILED: bsp/rtos was not stripped",
-                file=sys.stderr,
-            )
-            return 1
-
-        if (proj_dir / ".gitmodules").exists():
-            print(
-                "[template-check] FAILED: .gitmodules was not stripped",
-                file=sys.stderr,
-            )
-            return 1
-
-    print("[template-check] OK")
     return 0
 
 
@@ -337,6 +463,56 @@ def install_hooks() -> int:
     mode = dst.stat().st_mode
     dst.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f"[hooks] Installed pre-commit hook -> {dst.relative_to(ROOT_DIR)}")
+    return 0
+
+
+def run_ci() -> int:
+    rc = run_format(check_only=True)
+    if rc != 0:
+        return rc
+    rc = run_lint(ROOT_DIR / "build/host_sim_1_0", werror=True)
+    if rc != 0:
+        return rc
+
+    for preset in discover_presets():
+        reason = preset_skip_reason(preset)
+        if reason is not None:
+            print(f"[ci] SKIP {preset.name}: {reason}")
+            continue
+
+        for cmd in (
+            ["cmake", "--preset", preset.name, "-DENABLE_WERROR=ON"],
+            ["cmake", "--build", "--preset", preset.name],
+        ):
+            res = subprocess.run(cmd, cwd=ROOT_DIR)
+            if res.returncode != 0:
+                return res.returncode
+
+        if preset.board == "host_sim":
+            cycles = "--cycles=3" if preset.osal_backend == "freertos" else "--cycles=2"
+            host_bin = preset.binary_dir / f"host_sim_rev{preset.board_rev}"
+            for cmd in (
+                [str(host_bin), cycles],
+                [
+                    "ctest",
+                    "--test-dir",
+                    str(preset.binary_dir),
+                    "--output-on-failure",
+                ],
+            ):
+                res = subprocess.run(cmd, cwd=ROOT_DIR)
+                if res.returncode != 0:
+                    return res.returncode
+
+    boards_dir = ROOT_DIR / "bsp" / "boards"
+    has_embedded_board = boards_dir.exists() and any(
+        p.is_dir() and p.name != "host_sim" for p in boards_dir.iterdir()
+    )
+    if (ROOT_DIR / "tools" / "init_project.py").exists() and has_embedded_board:
+        rc = run_template_check()
+        if rc != 0:
+            return rc
+
     return 0
 
 
@@ -359,12 +535,12 @@ def main() -> int:
     )
 
     p_lint = sub.add_parser(
-        "lint", help="Run clang-tidy (host_sim) and architecture boundary checks"
+        "lint", help="Run clang-tidy (all eligible presets) and architecture checks"
     )
     p_lint.add_argument(
         "--build-dir",
         default="build/host_sim_1_0",
-        help="Build directory containing compile_commands.json",
+        help="Build directory containing host_sim compile_commands.json",
     )
     p_lint.add_argument(
         "--no-werror",
@@ -376,7 +552,7 @@ def main() -> int:
     p_all.add_argument(
         "--build-dir",
         default="build/host_sim_1_0",
-        help="Build directory containing compile_commands.json",
+        help="Build directory containing host_sim compile_commands.json",
     )
 
     sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
@@ -415,113 +591,7 @@ def main() -> int:
         return run_lint(ROOT_DIR / args.build_dir, werror=True)
 
     if args.command == "ci":
-        steps = [
-            lambda: run_format(check_only=True),
-            lambda: run_lint(ROOT_DIR / "build/host_sim_1_0", werror=True),
-            lambda: subprocess.run(
-                ["cmake", "--preset", "host_sim", "-DENABLE_WERROR=ON"],
-                cwd=ROOT_DIR,
-            ).returncode,
-            lambda: subprocess.run(
-                ["cmake", "--build", "--preset", "host_sim"], cwd=ROOT_DIR
-            ).returncode,
-            lambda: subprocess.run(
-                ["./build/host_sim_1_0/host_sim_rev1_0", "--cycles=2"],
-                cwd=ROOT_DIR,
-            ).returncode,
-            lambda: subprocess.run(
-                [
-                    "ctest",
-                    "--test-dir",
-                    "build/host_sim_1_0",
-                    "--output-on-failure",
-                ],
-                cwd=ROOT_DIR,
-            ).returncode,
-        ]
-        if (ROOT_DIR / "bsp/rtos/freertos").exists() and (
-            ROOT_DIR / "third_party/freertos_kernel/tasks.c"
-        ).exists():
-            steps.extend(
-                [
-                    lambda: subprocess.run(
-                        [
-                            "cmake",
-                            "--preset",
-                            "host_sim_freertos",
-                            "-DENABLE_WERROR=ON",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    lambda: subprocess.run(
-                        [
-                            "cmake",
-                            "--build",
-                            "--preset",
-                            "host_sim_freertos",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    lambda: subprocess.run(
-                        [
-                            "./build/host_sim_freertos_1_0/host_sim_rev1_0",
-                            "--cycles=3",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    lambda: subprocess.run(
-                        [
-                            "ctest",
-                            "--test-dir",
-                            "build/host_sim_freertos_1_0",
-                            "--output-on-failure",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                ]
-            )
-        if (ROOT_DIR / "bsp/boards/at_start_l021").exists():
-            steps.extend(
-                [
-                    lambda: subprocess.run(
-                        [
-                            "cmake",
-                            "--preset",
-                            "at_start_l021",
-                            "-DENABLE_WERROR=ON",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    lambda: subprocess.run(
-                        ["cmake", "--build", "--preset", "at_start_l021"],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    lambda: subprocess.run(
-                        [
-                            "cmake",
-                            "--preset",
-                            "at_start_l021_freertos",
-                            "-DENABLE_WERROR=ON",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    lambda: subprocess.run(
-                        [
-                            "cmake",
-                            "--build",
-                            "--preset",
-                            "at_start_l021_freertos",
-                        ],
-                        cwd=ROOT_DIR,
-                    ).returncode,
-                    run_template_check,
-                ]
-            )
-        for step in steps:
-            rc = step()
-            if rc != 0:
-                return rc
-        return 0
+        return run_ci()
 
     if args.command == "template":
         return run_template_check()

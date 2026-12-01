@@ -25,14 +25,14 @@ void host_time_advance_ms(uint32_t delta_ms)
     g_fake_ms += delta_ms;
 }
 
-err_t hal_time_init(void)
+keel_err_t hal_time_init(void)
 {
     if (clock_gettime(CLOCK_MONOTONIC, &g_start_ts) != 0)
     {
-        return ERR_FAIL;
+        return KEEL_ERR_FAIL;
     }
     g_time_inited = 1;
-    return ERR_OK;
+    return KEEL_OK;
 }
 
 uint32_t hal_time_get_ms(void)

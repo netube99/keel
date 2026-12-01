@@ -112,16 +112,16 @@ void osal_yield(void);
 
 /**
  * @brief Create a statically allocated RTOS task.
- * @note  Returns ERR_NOT_SUPPORTED on baremetal backends.
+ * @note  Returns KEEL_ERR_NOT_SUPPORTED on baremetal backends.
  */
-CORE_NODISCARD err_t osal_task_create(osal_task_t *task,
-                                      const osal_task_cfg_t *cfg);
+CORE_NODISCARD keel_err_t osal_task_create(osal_task_t *task,
+                                           const osal_task_cfg_t *cfg);
 
 /**
  * @brief Start the RTOS scheduler.
- * @note  Returns ERR_NOT_SUPPORTED on baremetal; on RTOS returns only if stopped.
+ * @note  Returns KEEL_ERR_NOT_SUPPORTED on baremetal; on RTOS returns only if stopped.
  */
-CORE_NODISCARD err_t osal_start_scheduler(void);
+CORE_NODISCARD keel_err_t osal_start_scheduler(void);
 
 /**
  * @brief Request the RTOS scheduler to stop (used by host simulation targets).
@@ -131,62 +131,64 @@ void osal_stop_scheduler(void);
 /**
  * @brief Initialize a statically allocated mutex.
  */
-CORE_NODISCARD err_t osal_mutex_init(osal_mutex_t *mtx);
+CORE_NODISCARD keel_err_t osal_mutex_init(osal_mutex_t *mtx);
 
 /**
  * @brief Acquire a mutex with bounded timeout (or OSAL_WAIT_FOREVER).
  */
-CORE_NODISCARD err_t osal_mutex_lock(osal_mutex_t *mtx, uint32_t timeout_ms);
+CORE_NODISCARD keel_err_t osal_mutex_lock(osal_mutex_t *mtx,
+                                          uint32_t timeout_ms);
 
 /**
  * @brief Release a previously acquired mutex.
+ * @note  Triggers CORE_ASSERT on invalid handle or double/non-owner unlock.
  */
-CORE_NODISCARD err_t osal_mutex_unlock(osal_mutex_t *mtx);
+void osal_mutex_unlock(osal_mutex_t *mtx);
 
 /**
  * @brief Initialize a statically allocated counting/binary semaphore.
  */
-CORE_NODISCARD err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
-                                   uint32_t max_count);
+CORE_NODISCARD keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
+                                        uint32_t max_count);
 
 /**
  * @brief Acquire (decrement) a semaphore with bounded timeout.
  */
-CORE_NODISCARD err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms);
+CORE_NODISCARD keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms);
 
 /**
  * @brief Release (increment) a semaphore from task context.
  */
-CORE_NODISCARD err_t osal_sem_give(osal_sem_t *sem);
+CORE_NODISCARD keel_err_t osal_sem_give(osal_sem_t *sem);
 
 /**
  * @brief Release (increment) a semaphore from ISR context (non-blocking).
  */
-CORE_NODISCARD err_t osal_sem_give_from_isr(osal_sem_t *sem);
+CORE_NODISCARD keel_err_t osal_sem_give_from_isr(osal_sem_t *sem);
 
 /**
  * @brief Initialize a statically allocated fixed-item FIFO message queue.
  */
-CORE_NODISCARD err_t osal_queue_init(osal_queue_t *q, void *item_buf,
-                                     size_t item_size, size_t capacity);
+CORE_NODISCARD keel_err_t osal_queue_init(osal_queue_t *q, void *item_buf,
+                                          size_t item_size, size_t capacity);
 
 /**
  * @brief Send one item into a message queue with bounded timeout.
  */
-CORE_NODISCARD err_t osal_queue_send(osal_queue_t *q, const void *item,
-                                     uint32_t timeout_ms);
+CORE_NODISCARD keel_err_t osal_queue_send(osal_queue_t *q, const void *item,
+                                          uint32_t timeout_ms);
 
 /**
  * @brief Send one item into a message queue from ISR context (non-blocking).
  */
-CORE_NODISCARD err_t osal_queue_send_from_isr(osal_queue_t *q,
-                                              const void *item);
+CORE_NODISCARD keel_err_t osal_queue_send_from_isr(osal_queue_t *q,
+                                                   const void *item);
 
 /**
  * @brief Receive one item from a message queue with bounded timeout.
  */
-CORE_NODISCARD err_t osal_queue_recv(osal_queue_t *q, void *out_item,
-                                     uint32_t timeout_ms);
+CORE_NODISCARD keel_err_t osal_queue_recv(osal_queue_t *q, void *out_item,
+                                          uint32_t timeout_ms);
 
 #ifdef __cplusplus
 }
