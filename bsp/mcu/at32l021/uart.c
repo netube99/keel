@@ -20,12 +20,12 @@ static void config_uart_pin(gpio_type *port, uint16_t pin,
     gpio_pin_mux_config(port, pin_source, mux);
 }
 
-err_t hal_uart_init(const hal_uart_dev_t *dev, uint32_t baudrate)
+keel_err_t hal_uart_init(const hal_uart_dev_t *dev, uint32_t baudrate)
 {
     if ((dev == NULL) || (dev->usart == NULL) || (dev->tx_port == NULL) ||
         (baudrate == 0u))
     {
-        return ERR_INVALID_ARG;
+        return KEEL_ERR_INVALID_ARG;
     }
 
     crm_periph_clock_enable(dev->usart_clk, TRUE);
@@ -53,42 +53,42 @@ err_t hal_uart_init(const hal_uart_dev_t *dev, uint32_t baudrate)
     }
     usart_enable(dev->usart, TRUE);
 
-    return ERR_OK;
+    return KEEL_OK;
 }
 
-static err_t wait_usart_flag(usart_type *usart, uint32_t flag, uint32_t start,
-                             uint32_t timeout_ms)
+static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag,
+                                  uint32_t start, uint32_t timeout_ms)
 {
     while (usart_flag_get(usart, flag) == RESET)
     {
         if ((timeout_ms == 0u) ||
             ((uint32_t)(hal_time_get_ms() - start) >= timeout_ms))
         {
-            return ERR_TIMEOUT;
+            return KEEL_ERR_TIMEOUT;
         }
     }
-    return ERR_OK;
+    return KEEL_OK;
 }
 
-err_t hal_uart_write(const hal_uart_dev_t *dev, const uint8_t *data, size_t len,
-                     uint32_t timeout_ms)
+keel_err_t hal_uart_write(const hal_uart_dev_t *dev, const uint8_t *data,
+                          size_t len, uint32_t timeout_ms)
 {
     uint32_t start = hal_time_get_ms();
-    err_t err = ERR_OK;
+    keel_err_t err = KEEL_OK;
 
     if ((dev == NULL) || (dev->usart == NULL) || (data == NULL))
     {
-        return ERR_INVALID_ARG;
+        return KEEL_ERR_INVALID_ARG;
     }
     if (len == 0u)
     {
-        return ERR_OK;
+        return KEEL_OK;
     }
 
     for (size_t i = 0u; i < len; i++)
     {
         err = wait_usart_flag(dev->usart, USART_TDBE_FLAG, start, timeout_ms);
-        if (err != ERR_OK)
+        if (err != KEEL_OK)
         {
             return err;
         }
@@ -97,7 +97,7 @@ err_t hal_uart_write(const hal_uart_dev_t *dev, const uint8_t *data, size_t len,
 
     if (timeout_ms == 0u)
     {
-        return ERR_OK;
+        return KEEL_OK;
     }
 
     return wait_usart_flag(dev->usart, USART_TDC_FLAG, start, timeout_ms);
@@ -107,7 +107,7 @@ static bool uart_try_read_byte(const hal_uart_dev_t *dev, uint8_t *out_byte)
 {
     if (dev->rx_rb != NULL)
     {
-        return (ringbuf_pop(dev->rx_rb, out_byte) == ERR_OK);
+        return (ringbuf_pop(dev->rx_rb, out_byte) == KEEL_OK);
     }
 
     if (usart_flag_get(dev->usart, USART_RDBF_FLAG) != RESET)
@@ -119,8 +119,8 @@ static bool uart_try_read_byte(const hal_uart_dev_t *dev, uint8_t *out_byte)
     return false;
 }
 
-err_t hal_uart_read(const hal_uart_dev_t *dev, uint8_t *data, size_t len,
-                    size_t *out_read, uint32_t timeout_ms)
+keel_err_t hal_uart_read(const hal_uart_dev_t *dev, uint8_t *data, size_t len,
+                         size_t *out_read, uint32_t timeout_ms)
 {
     uint32_t start = 0u;
     size_t count = 0u;
@@ -132,15 +132,15 @@ err_t hal_uart_read(const hal_uart_dev_t *dev, uint8_t *data, size_t len,
     if ((dev == NULL) || (dev->usart == NULL) || (data == NULL) ||
         (out_read == NULL))
     {
-        return ERR_INVALID_ARG;
+        return KEEL_ERR_INVALID_ARG;
     }
     if (dev->rx_port == NULL)
     {
-        return ERR_NOT_SUPPORTED;
+        return KEEL_ERR_NOT_SUPPORTED;
     }
     if (len == 0u)
     {
-        return ERR_OK;
+        return KEEL_OK;
     }
 
     start = hal_time_get_ms();
@@ -156,18 +156,18 @@ err_t hal_uart_read(const hal_uart_dev_t *dev, uint8_t *data, size_t len,
         if (timeout_ms == 0u)
         {
             *out_read = count;
-            return (count > 0u) ? ERR_OK : ERR_TIMEOUT;
+            return (count > 0u) ? KEEL_OK : KEEL_ERR_TIMEOUT;
         }
 
         if ((uint32_t)(hal_time_get_ms() - start) >= timeout_ms)
         {
             *out_read = count;
-            return ERR_TIMEOUT;
+            return KEEL_ERR_TIMEOUT;
         }
     }
 
     *out_read = count;
-    return ERR_OK;
+    return KEEL_OK;
 }
 
 void at32l021_uart_rx_isr(const hal_uart_dev_t *dev)
@@ -183,7 +183,7 @@ void at32l021_uart_rx_isr(const hal_uart_dev_t *dev)
         uint8_t byte = (uint8_t)usart_data_receive(dev->usart);
         if (dev->rx_rb != NULL)
         {
-            if (ringbuf_push(dev->rx_rb, byte) != ERR_OK)
+            if (ringbuf_push(dev->rx_rb, byte) != KEEL_OK)
             {
                 return;
             }

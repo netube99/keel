@@ -26,7 +26,7 @@ typedef enum
  * @note  Concurrency: Not reentrant for the same pin; call during board/device init.
  * @note  ISR safety: NOT ISR-safe.
  */
-CORE_NODISCARD err_t hal_gpio_init(const hal_gpio_dev_t *dev);
+CORE_NODISCARD keel_err_t hal_gpio_init(const hal_gpio_dev_t *dev);
 
 /**
  * @brief Drive an output GPIO pin to the specified logic level.
@@ -35,8 +35,8 @@ CORE_NODISCARD err_t hal_gpio_init(const hal_gpio_dev_t *dev);
  * @note  Concurrency: Atomic register write on MCU; safe across distinct pins.
  * @note  ISR safety: ISR-safe once initialized.
  */
-CORE_NODISCARD err_t hal_gpio_write(const hal_gpio_dev_t *dev,
-                                    hal_gpio_level_t level);
+CORE_NODISCARD keel_err_t hal_gpio_write(const hal_gpio_dev_t *dev,
+                                         hal_gpio_level_t level);
 
 /**
  * @brief Toggle an output GPIO pin.
@@ -45,7 +45,7 @@ CORE_NODISCARD err_t hal_gpio_write(const hal_gpio_dev_t *dev,
  *                     shared across ISR & thread on ports without atomic toggle.
  * @note  ISR safety: ISR-safe if not concurrently modified on the same pin.
  */
-CORE_NODISCARD err_t hal_gpio_toggle(const hal_gpio_dev_t *dev);
+CORE_NODISCARD keel_err_t hal_gpio_toggle(const hal_gpio_dev_t *dev);
 
 /**
  * @brief Read the current logic level of a GPIO pin.
@@ -54,8 +54,8 @@ CORE_NODISCARD err_t hal_gpio_toggle(const hal_gpio_dev_t *dev);
  * @note  Concurrency: Reentrant.
  * @note  ISR safety: ISR-safe once initialized.
  */
-CORE_NODISCARD err_t hal_gpio_read(const hal_gpio_dev_t *dev,
-                                   hal_gpio_level_t *out_level);
+CORE_NODISCARD keel_err_t hal_gpio_read(const hal_gpio_dev_t *dev,
+                                        hal_gpio_level_t *out_level);
 
 #ifdef __cplusplus
 }

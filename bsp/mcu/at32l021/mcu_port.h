@@ -52,7 +52,7 @@ typedef enum
  * @brief Configure AT32L021 system clock to 80 MHz (HEXT 8 MHz -> PLL x10, HICK/2 -> PLL x20 fallback).
  * @param out_src Optional destination for the selected clock source.
  */
-CORE_NODISCARD err_t
+CORE_NODISCARD keel_err_t
 at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src);
 
 #endif /* BSP_MCU_AT32L021_PORT_H */

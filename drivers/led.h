@@ -20,9 +20,9 @@ typedef struct
     bool active_low;
 } drv_led_cfg_t;
 
-CORE_NODISCARD err_t drv_led_init(const drv_led_cfg_t *led);
-CORE_NODISCARD err_t drv_led_set(const drv_led_cfg_t *led, bool on);
-CORE_NODISCARD err_t drv_led_toggle(const drv_led_cfg_t *led);
+CORE_NODISCARD keel_err_t drv_led_init(const drv_led_cfg_t *led);
+CORE_NODISCARD keel_err_t drv_led_set(const drv_led_cfg_t *led, bool on);
+CORE_NODISCARD keel_err_t drv_led_toggle(const drv_led_cfg_t *led);
 
 #ifdef __cplusplus
 }

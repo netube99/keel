@@ -19,9 +19,9 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 | :--- | :--- | :--- |
 | Functions & local variables | `lower_case` | `hal_gpio_write`, `cycle_count` |
 | Global / file-scope variables | `g_` + `lower_case` | `g_fw_info`, `g_write_fn` |
-| `typedef` types | `lower_case` + `_t` | `err_t`, `hal_gpio_dev_t` |
+| `typedef` types | `lower_case` + `_t` | `keel_err_t`, `hal_gpio_dev_t` |
 | `struct` / `enum` tags | `lower_case` | `struct hal_gpio_dev` |
-| Macros & `enum` constants | `UPPER_CASE` | `ERR_OK`, `APP_TAG` |
+| Macros & `enum` constants | `UPPER_CASE` | `KEEL_OK`, `APP_TAG` |
 | Semantic prefixes (review) | `b_` (bool), `p_` (pointer) when helpful | `b_ready`, `p_buf` |
 
 ### Control Flow, Formatting & Keywords
@@ -32,9 +32,9 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 
 ## 2. Embedded Reliability Rules (Review & Design)
 
-1. **Bounded Hardware Polling**: Every register/flag wait loop must include a bounded timeout (e.g., `hal_time_get_ms()` or bounded counter) and return `ERR_TIMEOUT` on expiry.
+1. **Bounded Hardware Polling**: Every register/flag wait loop must include a bounded timeout (e.g., `hal_time_get_ms()` or bounded counter) and return `KEEL_ERR_TIMEOUT` on expiry.
 2. **No Post-Init Dynamic Memory or Recursion**: Never call `malloc`/`free` or write recursive functions in firmware runtime paths.
-3. **Mandatory Error Handling**: Functions returning `err_t` marked with `CORE_NODISCARD` must have their return value checked by callers.
+3. **Mandatory Error Handling**: Functions returning `keel_err_t` marked with `CORE_NODISCARD` must have their return value checked by callers.
 
 ## 3. Running Checks Locally
 

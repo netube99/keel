@@ -27,7 +27,8 @@ typedef struct
 /**
  * @brief Initialize a ring buffer over a caller-owned power-of-two array.
  */
-CORE_NODISCARD err_t ringbuf_init(ringbuf_t *rb, uint8_t *buf, size_t size);
+CORE_NODISCARD keel_err_t ringbuf_init(ringbuf_t *rb, uint8_t *buf,
+                                       size_t size);
 
 /**
  * @brief Reset read and write indices to empty.
@@ -47,15 +48,15 @@ size_t ringbuf_free(const ringbuf_t *rb);
 
 /**
  * @brief Push a single byte into the ring buffer.
- * @return ERR_OK on success, ERR_NO_MEM if full, ERR_INVALID_ARG on bad arg.
+ * @return KEEL_OK on success, KEEL_ERR_NO_MEM if full, KEEL_ERR_INVALID_ARG on bad arg.
  */
-CORE_NODISCARD err_t ringbuf_push(ringbuf_t *rb, uint8_t byte);
+CORE_NODISCARD keel_err_t ringbuf_push(ringbuf_t *rb, uint8_t byte);
 
 /**
  * @brief Pop a single byte from the ring buffer.
- * @return ERR_OK on success, ERR_BUSY if empty, ERR_INVALID_ARG on bad arg.
+ * @return KEEL_OK on success, KEEL_ERR_BUSY if empty, KEEL_ERR_INVALID_ARG on bad arg.
  */
-CORE_NODISCARD err_t ringbuf_pop(ringbuf_t *rb, uint8_t *out_byte);
+CORE_NODISCARD keel_err_t ringbuf_pop(ringbuf_t *rb, uint8_t *out_byte);
 
 /**
  * @brief Write up to @p len bytes into the ring buffer.

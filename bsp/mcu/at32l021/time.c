@@ -18,14 +18,14 @@ void SysTick_Handler(void) /* NOLINT(readability-identifier-naming) */
 #endif
 }
 
-err_t hal_time_init(void)
+keel_err_t hal_time_init(void)
 {
     g_tick_ms = 0u;
     if (SysTick_Config(system_core_clock / 1000u) != 0u)
     {
-        return ERR_FAIL;
+        return KEEL_ERR_FAIL;
     }
-    return ERR_OK;
+    return KEEL_OK;
 }
 
 uint32_t hal_time_get_ms(void)

@@ -2,19 +2,19 @@
 
 #define CLOCK_POLL_TIMEOUT 0x10000u
 
-static err_t wait_crm_flag(uint32_t flag, uint32_t max_polls)
+static keel_err_t wait_crm_flag(uint32_t flag, uint32_t max_polls)
 {
     uint32_t count = max_polls;
     while ((crm_flag_get(flag) != SET) && (count > 0u))
     {
         count--;
     }
-    return (crm_flag_get(flag) == SET) ? ERR_OK : ERR_TIMEOUT;
+    return (crm_flag_get(flag) == SET) ? KEEL_OK : KEEL_ERR_TIMEOUT;
 }
 
-err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
+keel_err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
 {
-    err_t err = ERR_OK;
+    keel_err_t err = KEEL_OK;
     uint32_t count = CLOCK_POLL_TIMEOUT;
     at32l021_clk_src_t src = AT32L021_CLK_SRC_HEXT;
 
@@ -30,7 +30,7 @@ err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
     crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, TRUE);
     err = wait_crm_flag(CRM_HEXT_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
 
-    if (err == ERR_OK)
+    if (err == KEEL_OK)
     {
         src = AT32L021_CLK_SRC_HEXT;
         crm_pll_config(CRM_PLL_SOURCE_HEXT, CRM_PLL_MULT_10);
@@ -41,7 +41,7 @@ err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
         crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
         crm_clock_source_enable(CRM_CLOCK_SOURCE_HICK, TRUE);
         err = wait_crm_flag(CRM_HICK_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
-        if (err != ERR_OK)
+        if (err != KEEL_OK)
         {
             return err;
         }
@@ -51,7 +51,7 @@ err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
 
     crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL, TRUE);
     err = wait_crm_flag(CRM_PLL_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
-    if (err != ERR_OK)
+    if (err != KEEL_OK)
     {
         return err;
     }
@@ -67,7 +67,7 @@ err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
     }
     if (crm_sysclk_switch_status_get() != CRM_SCLK_PLL)
     {
-        return ERR_TIMEOUT;
+        return KEEL_ERR_TIMEOUT;
     }
 
     system_core_clock_update();
@@ -75,5 +75,12 @@ err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
     {
         *out_src = src;
     }
-    return ERR_OK;
+    return KEEL_OK;
+}
+
+uint32_t bsp_cpu_clock_hz(void);
+
+uint32_t bsp_cpu_clock_hz(void)
+{
+    return system_core_clock;
 }

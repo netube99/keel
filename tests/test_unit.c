@@ -19,7 +19,7 @@
 #include <string.h>
 
 #ifdef KEEL_USE_FREERTOS
-CORE_NORETURN void bsp_fatal(err_t err)
+CORE_NORETURN void bsp_fatal(keel_err_t err)
 {
     UNUSED(err);
     abort();
@@ -76,14 +76,15 @@ static uint32_t test_tick_42(void)
 
 static void test_err_str(void)
 {
-    TEST_ASSERT(strcmp(err_str(ERR_OK), "OK") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_FAIL), "FAIL") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_INVALID_ARG), "INVALID_ARG") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_TIMEOUT), "TIMEOUT") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_BUSY), "BUSY") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_NOT_SUPPORTED), "NOT_SUPPORTED") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_NOT_INIT), "NOT_INIT") == 0);
-    TEST_ASSERT(strcmp(err_str(ERR_NO_MEM), "NO_MEM") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_OK), "OK") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_FAIL), "FAIL") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_INVALID_ARG), "INVALID_ARG") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_TIMEOUT), "TIMEOUT") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_BUSY), "BUSY") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_NOT_SUPPORTED), "NOT_SUPPORTED") ==
+                0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_NOT_INIT), "NOT_INIT") == 0);
+    TEST_ASSERT(strcmp(keel_err_str(KEEL_ERR_NO_MEM), "NO_MEM") == 0);
 }
 
 static void test_fw_info(void)
@@ -137,15 +138,16 @@ static void test_ringbuf(void)
     const uint8_t msg[5] = {1u, 2u, 3u, 4u, 5u};
 
     TEST_ASSERT(ringbuf_init(NULL, storage, sizeof(storage)) ==
-                ERR_INVALID_ARG);
-    TEST_ASSERT(ringbuf_init(&rb, NULL, sizeof(storage)) == ERR_INVALID_ARG);
-    TEST_ASSERT(ringbuf_init(&rb, storage, 0u) == ERR_INVALID_ARG);
-    TEST_ASSERT(ringbuf_init(&rb, storage, 1u) == ERR_INVALID_ARG);
-    TEST_ASSERT(ringbuf_init(&rb, storage, 6u) == ERR_INVALID_ARG);
-    TEST_ASSERT(ringbuf_init(&rb, storage, sizeof(storage)) == ERR_OK);
+                KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(ringbuf_init(&rb, NULL, sizeof(storage)) ==
+                KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(ringbuf_init(&rb, storage, 0u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(ringbuf_init(&rb, storage, 1u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(ringbuf_init(&rb, storage, 6u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(ringbuf_init(&rb, storage, sizeof(storage)) == KEEL_OK);
     TEST_ASSERT(ringbuf_avail(&rb) == 0u);
     TEST_ASSERT(ringbuf_free(&rb) == 8u);
-    TEST_ASSERT(ringbuf_pop(&rb, &b) == ERR_BUSY);
+    TEST_ASSERT(ringbuf_pop(&rb, &b) == KEEL_ERR_BUSY);
 
     /* Exercise wraparound across multiple write/read cycles */
     for (uint8_t round = 0u; round < 4u; round++)
@@ -159,7 +161,7 @@ static void test_ringbuf(void)
     TEST_ASSERT(ringbuf_avail(&rb) == 5u);
     TEST_ASSERT(ringbuf_free(&rb) == 3u);
     TEST_ASSERT(ringbuf_write(&rb, msg, 5u) == 3u);
-    TEST_ASSERT(ringbuf_push(&rb, 99u) == ERR_NO_MEM);
+    TEST_ASSERT(ringbuf_push(&rb, 99u) == KEEL_ERR_NO_MEM);
 
     TEST_ASSERT(ringbuf_read(&rb, out, 4u) == 4u);
     TEST_ASSERT((out[0] == 1u) && (out[3] == 4u));
@@ -192,25 +194,25 @@ static void test_led_and_gpio(void)
     };
     hal_gpio_level_t lvl = HAL_GPIO_LEVEL_LOW;
 
-    TEST_ASSERT(drv_led_init(NULL) == ERR_INVALID_ARG);
-    TEST_ASSERT(drv_led_init(&led_hi) == ERR_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == ERR_OK);
+    TEST_ASSERT(drv_led_init(NULL) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(drv_led_init(&led_hi) == KEEL_OK);
+    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == KEEL_OK);
     TEST_ASSERT(lvl == HAL_GPIO_LEVEL_LOW);
 
-    TEST_ASSERT(drv_led_set(&led_hi, true) == ERR_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == ERR_OK);
+    TEST_ASSERT(drv_led_set(&led_hi, true) == KEEL_OK);
+    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == KEEL_OK);
     TEST_ASSERT(lvl == HAL_GPIO_LEVEL_HIGH);
 
-    TEST_ASSERT(drv_led_toggle(&led_hi) == ERR_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == ERR_OK);
+    TEST_ASSERT(drv_led_toggle(&led_hi) == KEEL_OK);
+    TEST_ASSERT(hal_gpio_read(&gpio_hi, &lvl) == KEEL_OK);
     TEST_ASSERT(lvl == HAL_GPIO_LEVEL_LOW);
 
-    TEST_ASSERT(drv_led_init(&led_lo) == ERR_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_lo, &lvl) == ERR_OK);
+    TEST_ASSERT(drv_led_init(&led_lo) == KEEL_OK);
+    TEST_ASSERT(hal_gpio_read(&gpio_lo, &lvl) == KEEL_OK);
     TEST_ASSERT(lvl == HAL_GPIO_LEVEL_HIGH);
 
-    TEST_ASSERT(drv_led_set(&led_lo, true) == ERR_OK);
-    TEST_ASSERT(hal_gpio_read(&gpio_lo, &lvl) == ERR_OK);
+    TEST_ASSERT(drv_led_set(&led_lo, true) == KEEL_OK);
+    TEST_ASSERT(hal_gpio_read(&gpio_lo, &lvl) == KEEL_OK);
     TEST_ASSERT(lvl == HAL_GPIO_LEVEL_LOW);
 }
 
@@ -233,30 +235,35 @@ static void test_uart_and_time(void)
     size_t nread = 0u;
     uint32_t last_wake = 0u;
 
-    TEST_ASSERT(ringbuf_init(&rx_rb, rx_buf, sizeof(rx_buf)) == ERR_OK);
-    TEST_ASSERT(hal_uart_init(NULL, 115200u) == ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_init(&uart, 115200u) == ERR_OK);
-    TEST_ASSERT(hal_uart_write(NULL, payload, 2u, 0u) == ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_write(&uart, payload, 0u, 0u) == ERR_OK);
-    TEST_ASSERT(hal_uart_write(&uart, payload, 2u, 0u) == ERR_OK);
+    TEST_ASSERT(ringbuf_init(&rx_rb, rx_buf, sizeof(rx_buf)) == KEEL_OK);
+    TEST_ASSERT(hal_uart_init(NULL, 115200u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(hal_uart_init(&uart, 115200u) == KEEL_OK);
+    TEST_ASSERT(hal_uart_write(NULL, payload, 2u, 0u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(hal_uart_write(&uart, payload, 0u, 0u) == KEEL_OK);
+    TEST_ASSERT(hal_uart_write(&uart, payload, 2u, 0u) == KEEL_OK);
 
-    TEST_ASSERT(hal_uart_read(NULL, rx_out, 2u, &nread, 0u) == ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_read(&uart, NULL, 2u, &nread, 0u) == ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, NULL, 0u) == ERR_INVALID_ARG);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 0u, &nread, 0u) == ERR_OK);
+    TEST_ASSERT(hal_uart_read(NULL, rx_out, 2u, &nread, 0u) ==
+                KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(hal_uart_read(&uart, NULL, 2u, &nread, 0u) ==
+                KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, NULL, 0u) ==
+                KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(hal_uart_read(&uart, rx_out, 0u, &nread, 0u) == KEEL_OK);
     TEST_ASSERT(hal_uart_read(&uart_tx_only, rx_out, 2u, &nread, 0u) ==
-                ERR_NOT_SUPPORTED);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, &nread, 0u) == ERR_TIMEOUT);
+                KEEL_ERR_NOT_SUPPORTED);
+    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, &nread, 0u) ==
+                KEEL_ERR_TIMEOUT);
     TEST_ASSERT(nread == 0u);
     TEST_ASSERT(ringbuf_write(&rx_rb, payload, 2u) == 2u);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 4u, &nread, 0u) == ERR_OK);
+    TEST_ASSERT(hal_uart_read(&uart, rx_out, 4u, &nread, 0u) == KEEL_OK);
     TEST_ASSERT(nread == 2u);
     TEST_ASSERT((rx_out[0] == (uint8_t)'o') && (rx_out[1] == (uint8_t)'k'));
 
     /* Deterministic fake-tick tests including UART read timeout & wraparound */
     host_time_set_fake_mode(true, 0xFFFFFFFCu);
-    TEST_ASSERT(ringbuf_push(&rx_rb, (uint8_t)'A') == ERR_OK);
-    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, &nread, 5u) == ERR_TIMEOUT);
+    TEST_ASSERT(ringbuf_push(&rx_rb, (uint8_t)'A') == KEEL_OK);
+    TEST_ASSERT(hal_uart_read(&uart, rx_out, 2u, &nread, 5u) ==
+                KEEL_ERR_TIMEOUT);
     TEST_ASSERT((nread == 1u) && (rx_out[0] == (uint8_t)'A'));
 
     host_time_set_fake_mode(true, 0xFFFFFFFCu);
@@ -272,7 +279,7 @@ static void test_uart_and_time(void)
     TEST_ASSERT(last_wake == 31u);
     host_time_set_fake_mode(false, 0u);
 
-    TEST_ASSERT(hal_time_init() == ERR_OK);
+    TEST_ASSERT(hal_time_init() == KEEL_OK);
 }
 
 static void test_assert_mechanism(void)
@@ -300,35 +307,36 @@ static void test_kv_store(void)
     uint8_t raw_out[4] = {0u};
     size_t raw_len = 0u;
 
-    TEST_ASSERT(kv_store_init(NULL, slots, 2u) == ERR_INVALID_ARG);
-    TEST_ASSERT(kv_store_init(&kv, NULL, 2u) == ERR_INVALID_ARG);
-    TEST_ASSERT(kv_store_init(&kv, slots, 0u) == ERR_INVALID_ARG);
-    TEST_ASSERT(kv_store_init(&kv, slots, 2u) == ERR_OK);
+    TEST_ASSERT(kv_store_init(NULL, slots, 2u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(kv_store_init(&kv, NULL, 2u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(kv_store_init(&kv, slots, 0u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(kv_store_init(&kv, slots, 2u) == KEEL_OK);
     TEST_ASSERT(kv_store_count(&kv) == 0u);
 
-    TEST_ASSERT(kv_set_u32(&kv, "", 1u) == ERR_INVALID_ARG);
-    TEST_ASSERT(kv_set_u32(&kv, "k1", 42u) == ERR_OK);
-    TEST_ASSERT(kv_get_u32(&kv, "k1", &u32_val) == ERR_OK);
+    TEST_ASSERT(kv_set_u32(&kv, "", 1u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(kv_set_u32(&kv, "k1", 42u) == KEEL_OK);
+    TEST_ASSERT(kv_get_u32(&kv, "k1", &u32_val) == KEEL_OK);
     TEST_ASSERT(u32_val == 42u);
 
-    TEST_ASSERT(kv_add_u32(&kv, "k1", 8u, &u32_val) == ERR_OK);
+    TEST_ASSERT(kv_add_u32(&kv, "k1", 8u, &u32_val) == KEEL_OK);
     TEST_ASSERT(u32_val == 50u);
 
-    TEST_ASSERT(kv_set_bytes(&kv, "blob", raw_in, sizeof(raw_in)) == ERR_OK);
+    TEST_ASSERT(kv_set_bytes(&kv, "blob", raw_in, sizeof(raw_in)) == KEEL_OK);
     TEST_ASSERT(kv_store_count(&kv) == 2u);
-    TEST_ASSERT(kv_set_u32(&kv, "overflow", 1u) == ERR_NO_MEM);
+    TEST_ASSERT(kv_set_u32(&kv, "overflow", 1u) == KEEL_ERR_NO_MEM);
 
-    TEST_ASSERT(kv_get_bytes(&kv, "blob", raw_out, 2u, &raw_len) == ERR_NO_MEM);
+    TEST_ASSERT(kv_get_bytes(&kv, "blob", raw_out, 2u, &raw_len) ==
+                KEEL_ERR_NO_MEM);
     TEST_ASSERT(kv_get_bytes(&kv, "blob", raw_out, sizeof(raw_out), &raw_len) ==
-                ERR_OK);
+                KEEL_OK);
     TEST_ASSERT((raw_len == sizeof(raw_in)) && (raw_out[0] == 0x11u) &&
                 (raw_out[3] == 0x44u));
 
-    TEST_ASSERT(kv_delete(&kv, "k1") == ERR_OK);
+    TEST_ASSERT(kv_delete(&kv, "k1") == KEEL_OK);
     TEST_ASSERT(kv_store_count(&kv) == 1u);
-    TEST_ASSERT(kv_get_u32(&kv, "k1", &u32_val) == ERR_FAIL);
+    TEST_ASSERT(kv_get_u32(&kv, "k1", &u32_val) == KEEL_ERR_FAIL);
 
-    TEST_ASSERT(kv_store_clear(&kv) == ERR_OK);
+    TEST_ASSERT(kv_store_clear(&kv) == KEEL_OK);
     TEST_ASSERT(kv_store_count(&kv) == 0u);
 }
 
@@ -339,23 +347,34 @@ static void test_osal_sync(void)
     uint32_t q_buf[2] = {0u, 0u};
     uint32_t item = 0u;
 
-    TEST_ASSERT(osal_sem_init(NULL, 0u, 1u) == ERR_INVALID_ARG);
-    TEST_ASSERT(osal_sem_init(&sem, 2u, 1u) == ERR_INVALID_ARG);
-    TEST_ASSERT(osal_sem_init(&sem, 0u, 2u) == ERR_OK);
-    TEST_ASSERT(osal_sem_take(&sem, 0u) == ERR_TIMEOUT);
-    TEST_ASSERT(osal_sem_give(&sem) == ERR_OK);
-    TEST_ASSERT(osal_sem_give_from_isr(&sem) == ERR_OK);
-    TEST_ASSERT(osal_sem_give(&sem) == ERR_NO_MEM);
-    TEST_ASSERT(osal_sem_take(&sem, 0u) == ERR_OK);
-    TEST_ASSERT(osal_sem_take(&sem, 0u) == ERR_OK);
-    TEST_ASSERT(osal_sem_take(&sem, 0u) == ERR_TIMEOUT);
+    TEST_ASSERT(osal_sem_init(NULL, 0u, 1u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(osal_sem_init(&sem, 2u, 1u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(osal_sem_init(&sem, 0u, 2u) == KEEL_OK);
+    TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_ERR_TIMEOUT);
+    TEST_ASSERT(osal_sem_give(&sem) == KEEL_OK);
+    TEST_ASSERT(osal_sem_give_from_isr(&sem) == KEEL_OK);
+    TEST_ASSERT(osal_sem_give(&sem) == KEEL_ERR_NO_MEM);
+    TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_OK);
+    TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_OK);
+    TEST_ASSERT(osal_sem_take(&sem, 0u) == KEEL_ERR_TIMEOUT);
 
-    TEST_ASSERT(osal_queue_init(&q, q_buf, sizeof(uint32_t), 2u) == ERR_OK);
+    TEST_ASSERT(osal_queue_init(&q, q_buf, sizeof(uint32_t), 2u) == KEEL_OK);
     item = 0xCAFEu;
-    TEST_ASSERT(osal_queue_send_from_isr(&q, &item) == ERR_OK);
+    TEST_ASSERT(osal_queue_send_from_isr(&q, &item) == KEEL_OK);
     item = 0u;
-    TEST_ASSERT(osal_queue_recv(&q, &item, 0u) == ERR_OK);
+    TEST_ASSERT(osal_queue_recv(&q, &item, 0u) == KEEL_OK);
     TEST_ASSERT(item == 0xCAFEu);
+
+    /* Verify osal_mutex_unlock triggers CORE_ASSERT on invalid handle */
+    g_assert_hits = 0u;
+    core_assert_set_handler(test_assert_hook);
+    if (setjmp(g_assert_jmp) == 0)
+    {
+        osal_mutex_unlock(NULL);
+        TEST_ASSERT(0);
+    }
+    TEST_ASSERT(g_assert_hits == 1u);
+    core_assert_set_handler(NULL);
 }
 
 #define TEST_CONC_ITERS 200u
@@ -376,13 +395,13 @@ static void test_conc_worker(void *arg)
     UNUSED(arg);
     for (uint32_t i = 0u; i < TEST_CONC_ITERS; i++)
     {
-        TEST_ASSERT(kv_add_u32(&g_conc_kv, "cnt", 1u, NULL) == ERR_OK);
+        TEST_ASSERT(kv_add_u32(&g_conc_kv, "cnt", 1u, NULL) == KEEL_OK);
         if ((i & 7u) == 0u)
         {
             osal_yield();
         }
     }
-    TEST_ASSERT(osal_sem_give(&g_conc_done_sem) == ERR_OK);
+    TEST_ASSERT(osal_sem_give(&g_conc_done_sem) == KEEL_OK);
     for (;;)
     {
         osal_delay_ms(100u);
@@ -394,9 +413,9 @@ static void test_conc_coordinator(void *arg)
     uint32_t final_val = 0u;
 
     UNUSED(arg);
-    TEST_ASSERT(osal_sem_take(&g_conc_done_sem, 5000u) == ERR_OK);
-    TEST_ASSERT(osal_sem_take(&g_conc_done_sem, 5000u) == ERR_OK);
-    TEST_ASSERT(kv_get_u32(&g_conc_kv, "cnt", &final_val) == ERR_OK);
+    TEST_ASSERT(osal_sem_take(&g_conc_done_sem, 5000u) == KEEL_OK);
+    TEST_ASSERT(osal_sem_take(&g_conc_done_sem, 5000u) == KEEL_OK);
+    TEST_ASSERT(kv_get_u32(&g_conc_kv, "cnt", &final_val) == KEEL_OK);
     TEST_ASSERT(final_val == (TEST_CONC_ITERS * 2u));
     osal_stop_scheduler();
     for (;;)
@@ -437,13 +456,13 @@ static void test_rtos_concurrency(void)
         return;
     }
 
-    TEST_ASSERT(kv_store_init(&g_conc_kv, g_conc_slots, 2u) == ERR_OK);
-    TEST_ASSERT(kv_set_u32(&g_conc_kv, "cnt", 0u) == ERR_OK);
-    TEST_ASSERT(osal_sem_init(&g_conc_done_sem, 0u, 2u) == ERR_OK);
-    TEST_ASSERT(osal_task_create(&g_conc_t1, &cfg1) == ERR_OK);
-    TEST_ASSERT(osal_task_create(&g_conc_t2, &cfg2) == ERR_OK);
-    TEST_ASSERT(osal_task_create(&g_conc_coord, &cfg_coord) == ERR_OK);
-    TEST_ASSERT(osal_start_scheduler() == ERR_OK);
+    TEST_ASSERT(kv_store_init(&g_conc_kv, g_conc_slots, 2u) == KEEL_OK);
+    TEST_ASSERT(kv_set_u32(&g_conc_kv, "cnt", 0u) == KEEL_OK);
+    TEST_ASSERT(osal_sem_init(&g_conc_done_sem, 0u, 2u) == KEEL_OK);
+    TEST_ASSERT(osal_task_create(&g_conc_t1, &cfg1) == KEEL_OK);
+    TEST_ASSERT(osal_task_create(&g_conc_t2, &cfg2) == KEEL_OK);
+    TEST_ASSERT(osal_task_create(&g_conc_coord, &cfg_coord) == KEEL_OK);
+    TEST_ASSERT(osal_start_scheduler() == KEEL_OK);
 }
 
 int main(void)
