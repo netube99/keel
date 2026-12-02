@@ -23,10 +23,28 @@ if(KEEL_OSAL_BACKEND STREQUAL "freertos")
     set(BOARD_RTOS_LIBS keel_rtos)
 endif()
 
+set(BOARD_DIAG_LIBS "")
+set(BOARD_DIAG_USE_UART 0)
+set(BOARD_DIAG_USE_RTT 0)
+if(KEEL_DIAG_BACKEND STREQUAL "uart" OR KEEL_DIAG_BACKEND STREQUAL "both")
+    set(BOARD_DIAG_USE_UART 1)
+endif()
+if(KEEL_DIAG_BACKEND STREQUAL "rtt" OR KEEL_DIAG_BACKEND STREQUAL "both")
+    include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/segger_rtt.cmake")
+    set(BOARD_DIAG_LIBS keel_segger_rtt)
+    set(BOARD_DIAG_USE_RTT 1)
+endif()
+
 add_executable(firmware
     ${BOARD_DIR}/board_init.c
     ${BOARD_DIR}/main.c
     ${BOARD_DIR}/irq.c
+)
+
+target_compile_definitions(firmware
+    PRIVATE
+        BOARD_DIAG_USE_UART=${BOARD_DIAG_USE_UART}
+        BOARD_DIAG_USE_RTT=${BOARD_DIAG_USE_RTT}
 )
 
 target_include_directories(firmware
@@ -50,6 +68,7 @@ target_link_libraries(firmware
     PRIVATE
         project_warnings
         keel_mcu
+        ${BOARD_DIAG_LIBS}
         ${BOARD_RTOS_LIBS}
         keel_app
         keel_middleware

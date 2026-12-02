@@ -3,9 +3,16 @@ cmake_minimum_required(VERSION 3.21)
 set(BOARD "host_sim" CACHE STRING "Target board name under bsp/boards/")
 set(BOARD_REV "" CACHE STRING "Target PCB revision (e.g. 1_0)")
 set(KEEL_OSAL_BACKEND "baremetal" CACHE STRING "OSAL backend: baremetal or freertos")
+set(KEEL_DIAG_BACKEND "uart" CACHE STRING "Embedded diagnostic log backend: uart, rtt, or both")
 
 if(NOT KEEL_OSAL_BACKEND STREQUAL "baremetal" AND NOT KEEL_OSAL_BACKEND STREQUAL "freertos")
     message(FATAL_ERROR "Unsupported KEEL_OSAL_BACKEND='${KEEL_OSAL_BACKEND}'. Expected 'baremetal' or 'freertos'.")
+endif()
+
+if(NOT KEEL_DIAG_BACKEND STREQUAL "uart"
+   AND NOT KEEL_DIAG_BACKEND STREQUAL "rtt"
+   AND NOT KEEL_DIAG_BACKEND STREQUAL "both")
+    message(FATAL_ERROR "Unsupported KEEL_DIAG_BACKEND='${KEEL_DIAG_BACKEND}'. Expected 'uart', 'rtt', or 'both'.")
 endif()
 
 project(keel LANGUAGES C ASM)

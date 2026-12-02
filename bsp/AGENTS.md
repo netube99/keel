@@ -14,6 +14,7 @@ Read this checklist whenever adding or modifying a real MCU (`bsp/mcu/<mcu>/`), 
 - **Hardware robustness**:
   - Clock init should fall back to an internal oscillator if external crystal startup times out; every hardware flag poll must have a bounded timeout returning `KEEL_ERR_TIMEOUT` (use wrap-safe `(uint32_t)(osal_port_tick_ms() - start) >= timeout_ms` once timebase is active).
 - **Zero-heap newlib stubs**: Include `bsp/mcu/common/newlib_noheap.cmake` and link `keel_newlib_noheap` if the target pulls in newlib-nano syscalls without wanting dynamic heap (`_sbrk` fails with `ENOMEM`).
+- **SEGGER RTT diagnostic sink**: Include `bsp/mcu/common/segger_rtt.cmake`, link `keel_segger_rtt`, and wire `bsp_rtt_init()` / `bsp_rtt_log_sink` in Stage 2 (`KEEL_DIAG_BACKEND=rtt|both`). Override defaults (buffer sizes, `SEGGER_RTT_MAX_INTERRUPT_PRIORITY`) via an optional board-local `segger_rtt_board_cfg.h` — do not edit `third_party/segger_rtt/`.
 
 ## 2. New Board (`bsp/boards/<board>/`)
 - **`board.cmake` checklist**:
