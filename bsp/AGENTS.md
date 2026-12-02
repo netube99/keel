@@ -1,0 +1,43 @@
+# bsp/AGENTS.md — Hardware, MCU & RTOS Porting Contract
+
+Read this checklist whenever adding or modifying a real MCU (`bsp/mcu/<mcu>/`), board (`bsp/boards/<board>/`), linker script, or IRQ/fault handler.
+
+## 1. New MCU Port (`bsp/mcu/<mcu>/`)
+- **`mcu.cmake` SDK isolation**:
+  - Wrap `third_party/<sdk>` in a dedicated `STATIC` library with `target_include_directories(... SYSTEM PUBLIC ...)` and `target_compile_options(... PRIVATE -w)`.
+  - Expose `${BOARD_DIR}` as `PUBLIC` on the SDK target if the vendor SDK expects a board-provided `<mcu>_conf.h`.
+  - Define `keel_mcu` as an `OBJECT` library containing MCU port sources and the vendor GCC startup assembly, linking `PUBLIC <sdk> keel_core` and `PRIVATE project_warnings`.
+- **Required port symbols**:
+  - Implement all 5 hooks declared in `core/osal_port.h`: `osal_port_irq_save`, `osal_port_irq_restore`, `osal_port_idle`, `osal_port_tick_ms`, and `osal_port_delay_ms` (handle `ms == 0`, `UINT32_MAX` overflow, masked-IRQ early return, `(ms + 1u)` minimum wait, and `__WFI()`).
+  - Implement `uint32_t bsp_cpu_clock_hz(void)` (consumed by `bsp/rtos/freertos/FreeRTOSConfig.h`).
+  - In `SysTick_Handler`, increment the 1 ms monotonic tick and call `osal_freertos_systick_hook()` under `#ifdef KEEL_USE_FREERTOS`.
+- **Hardware robustness**:
+  - Clock init should fall back to an internal oscillator if external crystal startup times out; every hardware flag poll must have a bounded timeout returning `KEEL_ERR_TIMEOUT` (use wrap-safe `(uint32_t)(osal_port_tick_ms() - start) >= timeout_ms` once timebase is active).
+- **Zero-heap newlib stubs**: Include `bsp/mcu/common/newlib_noheap.cmake` and link `keel_newlib_noheap` if the target pulls in newlib-nano syscalls without wanting dynamic heap (`_sbrk` fails with `ENOMEM`).
+
+## 2. New Board (`bsp/boards/<board>/`)
+- **`board.cmake` checklist**:
+  - Default `BOARD_REV` (e.g., `"1_0"`), validate `revs/rev_${BOARD_REV}.h`, and `configure_file(... "${CMAKE_CURRENT_BINARY_DIR}/generated/board_rev_cfg.h" COPYONLY)`.
+  - Include `bsp/mcu/<mcu>/mcu.cmake`.
+  - When `KEEL_OSAL_BACKEND STREQUAL "freertos"`, set `KEEL_FREERTOS_PORT` (`ARM_CM0`, `ARM_CM3`, `ARM_CM4F`, or `ARM_CM33_NTZ`) and include `bsp/rtos/freertos/freertos.cmake`.
+  - Link options: `-mcpu=...`, `-mthumb`, `--specs=nano.specs`, `-Wl,--gc-sections`, `-Wl,--fatal-warnings`, `-Wl,--print-memory-usage`, `-T${BOARD_DIR}/<mcu>.ld`.
+  - Call `keel_configure_firmware_artifacts(firmware)` to emit tagged `.elf/.bin/.hex/.map` and memory footprint reports.
+  - Add matching presets in `CMakePresets.json` so `tools/check.py ci` auto-discovers and verifies them.
+- **Stage 1–3 & `host_sim` parity**:
+  - Stage 1 order: latch and clear reset-reason flags -> clock init -> watchdog enable -> 1 ms timebase init.
+  - Keep `bsp/bsp.h` (or board-domain headers) hardware-free; mirror any new contract symbol in `bsp/boards/host_sim/` so `host_sim` stays green.
+  - Split complex board peripherals by functional domain (`bsp_power.c`, `bsp_sensor.c`, etc.) rather than a single god-file.
+
+## 3. Linker Script (`.ld`) Invariants
+1. Place `.fw_info` immediately after `.isr_vector` with `KEEP(*(.fw_info))`.
+2. Place `._stack (NOLOAD)` at the **bottom of RAM** (`_sstack` .. `_estack`) so main-stack overflow faults immediately instead of silently corrupting `.data`/`.bss`.
+3. Provide `.noinit (NOLOAD)` in RAM for cross-reset fault persistence.
+4. Declare explicit `PHDRS` (`text` R|X, `data` R|W) so binutils does not emit RWX LOAD segment warnings under `-Wl,--fatal-warnings`.
+
+## 4. Fault Capture, IRQs & FreeRTOS Overrides
+- **Fault persistence (`irq.c`)**:
+  - Store fault records in `CORE_SECTION(".noinit")` guarded by a dual-word `magic` + `~magic` check; `bsp_last_fault()` reads and clears the record once.
+  - `HardFault_Handler` (`naked` asm): extract active `MSP`/`PSP`, reset `MSP` to `_estack` before entering C to avoid double-fault on stack overflow, validate frame bounds/alignment within SRAM, save `pc`/`lr`/`psr`, then `NVIC_SystemReset()`.
+  - `bsp_fatal()`: `__disable_irq()`, save caller LR via `__builtin_return_address(0)`, then `NVIC_SystemReset()`.
+- **RTOS vector coexistence**: Guard baremetal `SVC_Handler` and `PendSV_Handler` stubs with `#ifndef KEEL_USE_FREERTOS`.
+- **Board-local FreeRTOS tuning**: Override kernel settings (e.g., `configMAX_PRIORITIES`, `configMINIMAL_STACK_SIZE`, `configPRIO_BITS`, `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`, `configUSE_TIMERS`) in `bsp/boards/<board>/freertos_port_cfg.h` (auto-included by `bsp/rtos/freertos/FreeRTOSConfig.h`) — do not edit the shared `FreeRTOSConfig.h` for board-specific values.

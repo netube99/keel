@@ -29,6 +29,7 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 - Always use `{}` around `if`, `else`, `for`, `while`, `do` bodies; no single-line statements or multiple statements per line.
 - Initialize every local variable at declaration (`cppcoreguidelines-init-variables`).
 - Declare module-internal functions and variables `static`; mark immutable descriptors and read-only pointer parameters `const`.
+- Prefer `core/types.h` portability macros over raw compiler attributes: `CORE_NODISCARD`, `CORE_NORETURN`, `CORE_SECTION(sec)`, `CORE_USED`, `CORE_WEAK`, `UNUSED(x)`, `ARRAY_SIZE(arr)`.
 
 ## 2. Embedded Reliability Rules (Review & Design)
 
@@ -45,7 +46,7 @@ python3 tools/check.py format
 # 2. Read-only format + layered DAG boundary + clang-tidy gate
 python3 tools/check.py all
 
-# 3. Full CI gate (all checks, -Werror builds for baremetal & FreeRTOS, ctest, template check)
+# 3. Full CI gate (all checks, -Werror builds for baremetal & FreeRTOS, ctest)
 python3 tools/check.py ci
 
 # Optional: install git pre-commit hook (checks staged files with clang-format)
