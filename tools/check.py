@@ -11,7 +11,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -371,152 +370,6 @@ def run_lint(build_dir: Path | None, werror: bool) -> int:
     return 0
 
 
-def _run_template_variant(init_script: Path, keep_rtos: bool) -> int:
-    label_prefix = "template-rtos" if keep_rtos else "template-baremetal"
-    preset = "host_sim_freertos" if keep_rtos else "host_sim"
-    bin_dir = (
-        "build/host_sim_freertos_1_0" if keep_rtos else "build/host_sim_1_0"
-    )
-    cycles = "--cycles=3" if keep_rtos else "--cycles=2"
-
-    with tempfile.TemporaryDirectory(prefix=f"keel_{label_prefix}_") as tmp:
-        proj_dir = Path(tmp) / "clean_proj"
-        init_cmd = [
-            sys.executable,
-            str(init_script),
-            "--output",
-            str(proj_dir),
-            "--name",
-            "clean_proj",
-        ]
-        if keep_rtos:
-            init_cmd.append("--keep-rtos")
-
-        steps = [
-            ("init_project", init_cmd, ROOT_DIR),
-            ("check:all", [sys.executable, "tools/check.py", "all"], proj_dir),
-            (
-                "cmake:configure",
-                ["cmake", "--preset", preset, "-DENABLE_WERROR=ON"],
-                proj_dir,
-            ),
-            ("cmake:build", ["cmake", "--build", "--preset", preset], proj_dir),
-            (
-                f"{preset}:run",
-                [f"./{bin_dir}/host_sim_rev1_0", cycles],
-                proj_dir,
-            ),
-            (
-                "ctest",
-                ["ctest", "--test-dir", bin_dir, "--output-on-failure"],
-                proj_dir,
-            ),
-        ]
-
-        for label, cmd, cwd in steps:
-            res = subprocess.run(cmd, cwd=cwd)
-            if res.returncode != 0:
-                print(
-                    f"[{label_prefix}] FAILED at {label}", file=sys.stderr
-                )
-                return res.returncode
-
-        boards = sorted(
-            p.name for p in (proj_dir / "bsp" / "boards").iterdir() if p.is_dir()
-        )
-        if boards != ["host_sim"]:
-            print(
-                f"[{label_prefix}] FAILED: unexpected bsp/boards={boards}",
-                file=sys.stderr,
-            )
-            return 1
-
-        mcus = sorted(
-            p.name for p in (proj_dir / "bsp" / "mcu").iterdir() if p.is_dir()
-        )
-        if not set(mcus).issubset({"common", "host"}) or "host" not in mcus:
-            print(
-                f"[{label_prefix}] FAILED: unexpected bsp/mcu={mcus}",
-                file=sys.stderr,
-            )
-            return 1
-
-        if (proj_dir / ".gitmodules").exists():
-            print(
-                f"[{label_prefix}] FAILED: .gitmodules was not stripped",
-                file=sys.stderr,
-            )
-            return 1
-
-        if (proj_dir / "app" / "app_freertos.c").exists():
-            print(
-                f"[{label_prefix}] FAILED: app/app_freertos.c was not cleaned up",
-                file=sys.stderr,
-            )
-            return 1
-
-        presets_data = json.loads(
-            (proj_dir / "CMakePresets.json").read_text(encoding="utf-8")
-        )
-        preset_names = [
-            p.get("name") for p in presets_data.get("configurePresets", [])
-        ]
-        if preset_names != [preset]:
-            print(
-                f"[{label_prefix}] FAILED: expected presets [{preset}], got {preset_names}",
-                file=sys.stderr,
-            )
-            return 1
-
-        if keep_rtos:
-            if not (proj_dir / "bsp" / "rtos" / "freertos").exists():
-                print(
-                    f"[{label_prefix}] FAILED: bsp/rtos/freertos missing",
-                    file=sys.stderr,
-                )
-                return 1
-            if (proj_dir / "third_party" / "freertos_kernel" / ".git").exists():
-                print(
-                    f"[{label_prefix}] FAILED: nested .git copied into output",
-                    file=sys.stderr,
-                )
-                return 1
-        else:
-            if (proj_dir / "bsp" / "rtos").exists():
-                print(
-                    f"[{label_prefix}] FAILED: bsp/rtos was not stripped",
-                    file=sys.stderr,
-                )
-                return 1
-
-    print(f"[{label_prefix}] OK")
-    return 0
-
-
-def run_template_check() -> int:
-    init_script = ROOT_DIR / "tools" / "init_project.py"
-    if not init_script.exists():
-        print("ERROR: tools/init_project.py not found", file=sys.stderr)
-        return 1
-
-    preset_names = {p.name for p in discover_presets()}
-    if "host_sim" in preset_names:
-        rc = _run_template_variant(init_script, keep_rtos=False)
-        if rc != 0:
-            return rc
-
-    if (
-        "host_sim_freertos" in preset_names
-        and (ROOT_DIR / "bsp" / "rtos" / "freertos").exists()
-        and (ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c").exists()
-    ):
-        rc = _run_template_variant(init_script, keep_rtos=True)
-        if rc != 0:
-            return rc
-
-    return 0
-
-
 def install_hooks() -> int:
     git_hooks = ROOT_DIR / ".git" / "hooks"
     if not git_hooks.exists():
@@ -570,15 +423,6 @@ def run_ci() -> int:
                 if res.returncode != 0:
                     return res.returncode
 
-    boards_dir = ROOT_DIR / "bsp" / "boards"
-    has_embedded_board = boards_dir.exists() and any(
-        p.is_dir() and p.name != "host_sim" for p in boards_dir.iterdir()
-    )
-    if (ROOT_DIR / "tools" / "init_project.py").exists() and has_embedded_board:
-        rc = run_template_check()
-        if rc != 0:
-            return rc
-
     return 0
 
 
@@ -623,11 +467,6 @@ def main() -> int:
 
     sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
 
-    sub.add_parser(
-        "template",
-        help="Verify tools/init_project.py produces a clean, buildable project",
-    )
-
     sub.add_parser("install-hooks", help="Install git pre-commit hook")
 
     args = parser.parse_args()
@@ -660,9 +499,6 @@ def main() -> int:
 
     if args.command == "ci":
         return run_ci()
-
-    if args.command == "template":
-        return run_template_check()
 
     if args.command == "install-hooks":
         return install_hooks()

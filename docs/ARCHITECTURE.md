@@ -63,7 +63,7 @@ This firmware skeleton (`keel`) is designed for **restrained engineering** witho
 - **PCB Revision**: Never duplicate a board directory; add `bsp/boards/<board>/revs/rev_X_Y.h` and switch via `-DBOARD_REV=X_Y`.
 - **New Board on Existing MCU**: Add `bsp/boards/<new_board>/` and include the existing `bsp/mcu/<mcu>/mcu.cmake`.
 - **New MCU Family**: Add `bsp/mcu/<new_mcu>/` and place the vendor SDK in `third_party/` (read-only submodule); `app/`, `middleware/`, `core/`, and `drivers/` remain untouched.
-- **Baremetal -> RTOS**: Select `-DKEEL_OSAL_BACKEND=freertos` (or initialize a FreeRTOS-only project via `tools/init_project.py --keep-rtos`). `core/`, `drivers/`, and portable `middleware/` remain untouched via passive `core/osal.h`; `app/` (and opt-in `middleware/rtos/`) may use native FreeRTOS APIs directly while still testing under `host_sim_freertos`.
+- **Baremetal -> RTOS**: Select `-DKEEL_OSAL_BACKEND=freertos`. `core/`, `drivers/`, and portable `middleware/` remain untouched via passive `core/osal.h`; `app/` (and opt-in `middleware/rtos/`) may use native FreeRTOS APIs directly while still testing under `host_sim_freertos`.
 - **Hard Real-Time ISR Priority Contract (Cortex-M3/M4F/M33)**:
   - Priority `0 .. (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY - 1)`: Hard real-time ISRs (e.g., FOC PWM/ADC fast loop, hardware overcurrent) — **zero** FreeRTOS or `osal_*_from_isr` calls; communicate with slow tasks via lock-free double-buffering or `core/ringbuf.h`.
   - Priority `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY .. lowest`: RTOS-aware ISRs (DMA, UART, EMAC, DRDY) — may call `osal_sem_give_from_isr` or native FreeRTOS `FromISR` APIs.

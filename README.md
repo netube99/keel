@@ -22,9 +22,13 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for layering invariants, 4-stag
 Third-party dependencies (`third_party/at32l021_sdk` and `third_party/freertos_kernel`) are managed as read-only Git submodules:
 
 ```bash
+# Full clone (needed only if compiling the AT-START-L021 demo)
 git clone --recursive <repo-url>
-# Or after a regular clone:
-git submodule update --init --recursive
+
+# Starting a new board project without downloading the L021 SDK:
+git clone <repo-url>
+# (Optional, for FreeRTOS projects only)
+git submodule update --init third_party/freertos_kernel
 ```
 
 ## Build & Run
@@ -76,12 +80,9 @@ cmake --build --preset at_start_l021 --target flash
 # Format check + layered DAG boundary check + clang-tidy (all targets)
 python3 tools/check.py all
 
-# Full local CI gate (format, lint, -Werror builds for all 4 presets, ctest, template check)
+# Full local CI gate (format, lint, -Werror builds for all presets, ctest)
 python3 tools/check.py ci
 ```
 
-### 5. Create a Clean Project from This Template
-Strip demo boards (`at_start_l021`), demo MCUs (`at32l021`), demo RTOS (`freertos`), third-party submodules, and demo app logic into a clean new project directory:
-```bash
-python3 tools/init_project.py --output ../my_firmware --name my_firmware
-```
+### 5. Starting a Clean Product Project
+Reference `bsp/boards/at_start_l021/` and `bsp/mcu/at32l021/` during initial BSP/MCU bring-up, then remove the demo targets following the cleanup checklist in [AGENTS.md](AGENTS.md).
