@@ -5,6 +5,18 @@
 #include "core/log.h"
 #include "core/osal.h"
 
+#ifndef BOARD_DIAG_USE_UART
+#define BOARD_DIAG_USE_UART 1
+#endif
+
+#ifndef BOARD_DIAG_USE_RTT
+#define BOARD_DIAG_USE_RTT 0
+#endif
+
+#if BOARD_DIAG_USE_RTT
+#include "segger_rtt_sink.h"
+#endif
+
 typedef struct
 {
     gpio_type *port;
@@ -13,6 +25,7 @@ typedef struct
     bool initial_high;
 } board_led_pin_t;
 
+#if BOARD_DIAG_USE_UART
 static const at32l021_uart_cfg_t g_diag_uart = {
     .usart = BOARD_DIAG_USART,
     .usart_clk = BOARD_DIAG_USART_CLK,
@@ -27,6 +40,7 @@ static const at32l021_uart_cfg_t g_diag_uart = {
     .rx_mux = BOARD_DIAG_RX_MUX,
     .rx_gpio_clk = BOARD_DIAG_RX_GPIO_CLK,
 };
+#endif
 
 static board_led_pin_t g_hb_led_pin = {
     .port = BOARD_HB_LED_PORT,
@@ -151,6 +165,7 @@ keel_err_t bsp_stage1_early_init(void)
     return at32l021_port_time_init();
 }
 
+#if BOARD_DIAG_USE_UART
 static void board_log_uart_sink(const char *data, size_t len, const void *ctx)
 {
     const at32l021_uart_cfg_t *uart = (const at32l021_uart_cfg_t *)ctx;
@@ -163,16 +178,38 @@ static void board_log_uart_sink(const char *data, size_t len, const void *ctx)
         }
     }
 }
+#endif
+
+#if BOARD_DIAG_USE_UART && BOARD_DIAG_USE_RTT
+static void board_log_both_sink(const char *data, size_t len, const void *ctx)
+{
+    board_log_uart_sink(data, len, ctx);
+    bsp_rtt_log_sink(data, len, NULL);
+}
+#endif
 
 keel_err_t bsp_stage2_diag_init(void)
 {
+#if BOARD_DIAG_USE_UART
     keel_err_t err = at32l021_uart_init(&g_diag_uart, BOARD_DIAG_UART_BAUDRATE);
     if (err != KEEL_OK)
     {
         return err;
     }
+#endif
 
+#if BOARD_DIAG_USE_RTT
+    bsp_rtt_init();
+#endif
+
+#if BOARD_DIAG_USE_UART && BOARD_DIAG_USE_RTT
+    log_init(board_log_both_sink, &g_diag_uart, osal_get_tick_ms);
+#elif BOARD_DIAG_USE_RTT
+    log_init(bsp_rtt_log_sink, NULL, osal_get_tick_ms);
+#else
     log_init(board_log_uart_sink, &g_diag_uart, osal_get_tick_ms);
+#endif
+
     log_set_level(LOG_LEVEL_INFO);
     return KEEL_OK;
 }

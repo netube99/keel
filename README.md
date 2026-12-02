@@ -19,7 +19,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for layering invariants, 4-stag
 
 ## Clone with Submodules
 
-Third-party dependencies (`third_party/at32l021_sdk` and `third_party/freertos_kernel`) are managed as read-only Git submodules:
+Third-party dependencies (`third_party/at32l021_sdk`, `third_party/freertos_kernel`, and `third_party/segger_rtt`) are managed as read-only Git submodules:
 
 ```bash
 # Full clone (needed only if compiling the AT-START-L021 demo)
@@ -27,8 +27,8 @@ git clone --recursive <repo-url>
 
 # Starting a new board project without downloading the L021 SDK:
 git clone <repo-url>
-# (Optional, for FreeRTOS projects only)
-git submodule update --init third_party/freertos_kernel
+# (Optional, for FreeRTOS / SEGGER RTT projects)
+git submodule update --init third_party/freertos_kernel third_party/segger_rtt
 ```
 
 ## Build & Run
@@ -60,10 +60,10 @@ cmake --build --preset at_start_l021_freertos
 ```
 Outputs are generated under `build/<preset>_1_0/` as `at_start_l021_rev1_0_<git_hash>.{elf,bin,hex,map}`.
 
-You can also override `BOARD`, `BOARD_REV`, and `KEEL_OSAL_BACKEND` directly:
+You can also override `BOARD`, `BOARD_REV`, `KEEL_OSAL_BACKEND`, and `KEEL_DIAG_BACKEND` (`uart`, `rtt`, or `both`) directly:
 ```bash
 cmake -B build/custom -G Ninja -DBOARD=at_start_l021 -DBOARD_REV=1_0 \
-      -DKEEL_OSAL_BACKEND=freertos \
+      -DKEEL_OSAL_BACKEND=freertos -DKEEL_DIAG_BACKEND=rtt \
       -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi-gcc.cmake -DCMAKE_BUILD_TYPE=MinSizeRel
 cmake --build build/custom
 ```

@@ -42,6 +42,7 @@ FORBIDDEN_HEADER_PATTERNS = (
     re.compile(r"^rtthread", re.IGNORECASE),
     re.compile(r"^zephyr/", re.IGNORECASE),
     re.compile(r"^third_party/"),
+    re.compile(r"^SEGGER_RTT", re.IGNORECASE),
     re.compile(r"^bsp/[^/]+/"),
     re.compile(r"_port\.h$"),
     re.compile(r"^board_rev_cfg\.h$"),
