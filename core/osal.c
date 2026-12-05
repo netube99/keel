@@ -6,10 +6,18 @@
 
 typedef struct
 {
-    uint32_t count;
+    volatile uint32_t locked;
+} baremetal_mutex_t;
+
+typedef struct
+{
+    volatile uint32_t count;
     uint32_t max_count;
 } baremetal_sem_t;
 
+CORE_STATIC_ASSERT(sizeof(baremetal_mutex_t) <=
+                       sizeof(((osal_mutex_t *)0)->storage),
+                   "baremetal_mutex_t exceeds osal_mutex_t storage");
 CORE_STATIC_ASSERT(sizeof(baremetal_sem_t) <=
                        sizeof(((osal_sem_t *)0)->storage),
                    "baremetal_sem_t exceeds osal_sem_t storage");
@@ -65,18 +73,23 @@ void osal_yield(void)
 
 keel_err_t osal_mutex_init(osal_mutex_t *mtx)
 {
+    baremetal_mutex_t *bm = NULL;
+
     if (mtx == NULL)
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
-    mtx->storage[0] = 0u;
-    mtx->handle = mtx;
+    bm = (baremetal_mutex_t *)(void *)mtx->storage;
+    bm->locked = 0u;
+    mtx->handle = bm;
     return KEEL_OK;
 }
 
 keel_err_t osal_mutex_lock(osal_mutex_t *mtx, uint32_t timeout_ms)
 {
+    baremetal_mutex_t *bm = NULL;
+
     UNUSED(timeout_ms);
 
     if ((mtx == NULL) || (mtx->handle == NULL))
@@ -84,20 +97,24 @@ keel_err_t osal_mutex_lock(osal_mutex_t *mtx, uint32_t timeout_ms)
         return KEEL_ERR_INVALID_ARG;
     }
 
-    if (mtx->storage[0] != 0u)
+    bm = (baremetal_mutex_t *)mtx->handle;
+    if (bm->locked != 0u)
     {
         return KEEL_ERR_TIMEOUT;
     }
 
-    mtx->storage[0] = 1u;
+    bm->locked = 1u;
     return KEEL_OK;
 }
 
 void osal_mutex_unlock(osal_mutex_t *mtx)
 {
-    CORE_ASSERT((mtx != NULL) && (mtx->handle != NULL) &&
-                (mtx->storage[0] != 0u));
-    mtx->storage[0] = 0u;
+    baremetal_mutex_t *bm = NULL;
+
+    CORE_ASSERT((mtx != NULL) && (mtx->handle != NULL));
+    bm = (baremetal_mutex_t *)mtx->handle;
+    CORE_ASSERT(bm->locked != 0u);
+    bm->locked = 0u;
 }
 
 keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
@@ -139,16 +156,17 @@ keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
             osal_irq_restore(irq_state);
             return KEEL_OK;
         }
-        osal_irq_restore(irq_state);
 
         if ((timeout_ms == 0u) ||
             ((timeout_ms != OSAL_WAIT_FOREVER) &&
              ((uint32_t)(osal_port_tick_ms() - start_ms) >= timeout_ms)))
         {
+            osal_irq_restore(irq_state);
             return KEEL_ERR_TIMEOUT;
         }
 
-        osal_port_idle();
+        /* Sleep while IRQ-masked to eliminate lost-wakeup race */
+        osal_port_wfi_from_irq_disabled(irq_state);
     }
 }
 

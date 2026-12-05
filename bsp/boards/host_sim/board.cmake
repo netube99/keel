@@ -1,49 +1,53 @@
-if(NOT DEFINED BOARD_REV OR "${BOARD_REV}" STREQUAL "")
-    set(BOARD_REV "1_0")
-endif()
-
-set(BOARD_DIR "${CMAKE_CURRENT_LIST_DIR}")
-set(BOARD_REV_HEADER "${BOARD_DIR}/revs/rev_${BOARD_REV}.h")
-if(NOT EXISTS "${BOARD_REV_HEADER}")
-    message(FATAL_ERROR "Board revision header not found: ${BOARD_REV_HEADER}")
-endif()
-
-configure_file(
-    "${BOARD_REV_HEADER}"
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/board_rev_cfg.h"
-    COPYONLY
-)
+keel_board_setup_rev("1_0")
 
 include("${CMAKE_SOURCE_DIR}/bsp/mcu/host/mcu.cmake")
+keel_board_setup_rtos("POSIX")
 
-set(BOARD_RTOS_LIBS "")
-if(KEEL_OSAL_BACKEND STREQUAL "freertos")
-    set(KEEL_FREERTOS_PORT "POSIX")
-    include("${CMAKE_SOURCE_DIR}/bsp/rtos/freertos/freertos.cmake")
-    set(BOARD_RTOS_LIBS keel_rtos)
-endif()
+set(BOARD_MAIN_SRC "${BOARD_DIR}/main.c")
 
-add_executable(firmware
+add_library(keel_board OBJECT
     ${BOARD_DIR}/board_init.c
-    ${BOARD_DIR}/main.c
 )
 
-set_target_properties(firmware PROPERTIES
-    OUTPUT_NAME "host_sim_rev${BOARD_REV}"
-)
-
-target_include_directories(firmware
+target_include_directories(keel_board
     PRIVATE
         ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 
-target_link_libraries(firmware
-    PRIVATE
-        project_warnings
+target_link_libraries(keel_board
+    PUBLIC
         keel_mcu
-        ${BOARD_RTOS_LIBS}
-        keel_app
-        keel_middleware
-        keel_drivers
         keel_core
+        keel_drivers
+    PRIVATE
+        keel_arch_flags
+        project_warnings
+        ${BOARD_RTOS_LIBS}
 )
+
+function(keel_board_configure_executable TARGET_NAME)
+    cmake_parse_arguments(ARG "" "IMAGE_NAME;LINKER_SCRIPT;LOAD_ADDR" "" ${ARGN})
+    if(NOT ARG_IMAGE_NAME OR ARG_IMAGE_NAME STREQUAL "app")
+        set(OUT_NAME "host_sim_rev${BOARD_REV}")
+    else()
+        set(OUT_NAME "host_sim_rev${BOARD_REV}_${ARG_IMAGE_NAME}")
+    endif()
+
+    set_target_properties(${TARGET_NAME} PROPERTIES
+        OUTPUT_NAME "${OUT_NAME}"
+    )
+
+    target_include_directories(${TARGET_NAME}
+        PRIVATE
+            ${CMAKE_CURRENT_BINARY_DIR}/generated
+    )
+
+    target_link_libraries(${TARGET_NAME}
+        PRIVATE
+            project_warnings
+            keel_arch_flags
+            keel_board
+            keel_mcu
+            ${BOARD_RTOS_LIBS}
+    )
+endfunction()

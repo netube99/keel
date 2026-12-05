@@ -17,3 +17,10 @@ void osal_port_idle(void)
 {
     __WFI();
 }
+
+void osal_port_wfi_from_irq_disabled(uint32_t saved_state)
+{
+    __DSB();
+    __WFI();
+    __set_PRIMASK(saved_state);
+}

@@ -10,6 +10,9 @@ MEMORY
   RAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 9K
 }
 
+_sram_start = ORIGIN(RAM);
+_sram_end   = ORIGIN(RAM) + LENGTH(RAM);
+
 PHDRS
 {
   text PT_LOAD FLAGS(5); /* R | X */
@@ -30,6 +33,13 @@ SECTIONS
   {
     . = ALIGN(4);
     KEEP(*(.fw_info))
+    . = ALIGN(4);
+  } >FLASH :text
+
+  .note.gnu.build-id :
+  {
+    . = ALIGN(4);
+    KEEP(*(.note.gnu.build-id))
     . = ALIGN(4);
   } >FLASH :text
 

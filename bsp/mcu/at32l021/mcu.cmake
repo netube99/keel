@@ -1,15 +1,28 @@
-add_compile_definitions(
-    AT32L021C8T7
-    USE_STDPERIPH_DRIVER
-)
+if(NOT DEFINED KEEL_MCU_PART OR "${KEEL_MCU_PART}" STREQUAL "")
+    set(KEEL_MCU_PART "AT32L021C8T7")
+endif()
 
-add_compile_options(
-    -mcpu=cortex-m0plus
-    -mthumb
-    -ffunction-sections
-    -fdata-sections
-    -g3
-)
+# Pure CPU ISA/ABI/section flags (zero vendor/SDK/RTOS macros).
+if(NOT TARGET keel_arch_flags)
+    add_library(keel_arch_flags INTERFACE)
+    target_compile_options(keel_arch_flags INTERFACE
+        -mcpu=cortex-m0plus
+        -mthumb
+        -ffunction-sections
+        -fdata-sections
+        -g3
+    )
+    target_link_options(keel_arch_flags INTERFACE
+        -mcpu=cortex-m0plus
+        -mthumb
+        --specs=nano.specs
+        -Wl,--gc-sections
+        -Wl,--fatal-warnings
+        -Wl,--print-memory-usage
+        -Wl,--build-id=sha1
+    )
+    target_link_libraries(keel_arch_flags INTERFACE keel_repro_flags)
+endif()
 
 set(AT32L021_SDK_DIR "${CMAKE_SOURCE_DIR}/third_party/at32l021_sdk")
 set(AT32L021_CMSIS_DIR "${AT32L021_SDK_DIR}/libraries/cmsis/cm0plus")
@@ -26,6 +39,12 @@ add_library(at32l021_sdk STATIC
     ${AT32L021_DRV_DIR}/src/at32l021_wdt.c
 )
 
+target_compile_definitions(at32l021_sdk
+    PUBLIC
+        ${KEEL_MCU_PART}
+        USE_STDPERIPH_DRIVER
+)
+
 target_include_directories(at32l021_sdk
     SYSTEM PUBLIC
         ${AT32L021_CMSIS_DIR}/core_support
@@ -33,13 +52,16 @@ target_include_directories(at32l021_sdk
         ${AT32L021_DRV_DIR}/inc
 )
 
-# Board provides at32l021_conf.h for the AT32 SDK
-target_include_directories(at32l021_sdk
-    PUBLIC
-        ${BOARD_DIR}
-)
+# Board provides at32l021_conf.h in cfg/sdk/ (never expose full BOARD_DIR)
+if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}/cfg/sdk")
+    target_include_directories(at32l021_sdk
+        PUBLIC
+            ${BOARD_DIR}/cfg/sdk
+    )
+endif()
 
 target_compile_options(at32l021_sdk PRIVATE -w)
+target_link_libraries(at32l021_sdk PRIVATE keel_arch_flags)
 
 add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
@@ -59,5 +81,6 @@ target_link_libraries(keel_mcu
         at32l021_sdk
         keel_core
     PRIVATE
+        keel_arch_flags
         project_warnings
 )

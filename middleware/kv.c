@@ -181,12 +181,12 @@ keel_err_t kv_get_bytes(kv_store_t *store, const char *key, void *out_data,
     slot = kv_find_slot(store, key);
     if (slot == NULL)
     {
-        return kv_finish_unlock(store, KEEL_ERR_FAIL);
+        return kv_finish_unlock(store, KEEL_ERR_NOT_FOUND);
     }
 
     if (max_len < (size_t)slot->val_len)
     {
-        return kv_finish_unlock(store, KEEL_ERR_NO_MEM);
+        return kv_finish_unlock(store, KEEL_ERR_BUFFER_TOO_SMALL);
     }
 
     memcpy(out_data, slot->val, slot->val_len);
@@ -222,7 +222,7 @@ keel_err_t kv_get_u32(kv_store_t *store, const char *key, uint32_t *out_value)
 
     if (len != sizeof(tmp))
     {
-        return KEEL_ERR_FAIL;
+        return KEEL_ERR_STATE;
     }
 
     *out_value = tmp;
@@ -253,9 +253,13 @@ keel_err_t kv_add_u32(kv_store_t *store, const char *key, uint32_t delta,
     }
 
     slot = kv_find_slot(store, key);
-    if ((slot == NULL) || (slot->val_len != sizeof(val)))
+    if (slot == NULL)
     {
-        return kv_finish_unlock(store, KEEL_ERR_FAIL);
+        return kv_finish_unlock(store, KEEL_ERR_NOT_FOUND);
+    }
+    if (slot->val_len != sizeof(val))
+    {
+        return kv_finish_unlock(store, KEEL_ERR_STATE);
     }
 
     memcpy(&val, slot->val, sizeof(val));
@@ -294,7 +298,7 @@ keel_err_t kv_delete(kv_store_t *store, const char *key)
     slot = kv_find_slot(store, key);
     if (slot == NULL)
     {
-        return kv_finish_unlock(store, KEEL_ERR_FAIL);
+        return kv_finish_unlock(store, KEEL_ERR_NOT_FOUND);
     }
 
     memset(slot, 0, sizeof(*slot));

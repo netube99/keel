@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "core/assert.h"
 #include "core/err.h"
 #include "core/types.h"
 
@@ -57,7 +58,8 @@ uint32_t bsp_cpu_clock_hz(void);
 #endif
 #define configCHECK_FOR_STACK_OVERFLOW          0
 #elif defined(KEEL_FREERTOS_PORT_ARM_CM0) || defined(KEEL_FREERTOS_PORT_ARM_CM3) || \
-      defined(KEEL_FREERTOS_PORT_ARM_CM4F) || defined(KEEL_FREERTOS_PORT_ARM_CM33_NTZ)
+      defined(KEEL_FREERTOS_PORT_ARM_CM4F) || defined(KEEL_FREERTOS_PORT_ARM_CM7) || \
+      defined(KEEL_FREERTOS_PORT_ARM_CM33_NTZ)
 #define KEEL_FREERTOS_PORT_CORTEX_M             1
 #define configCPU_CLOCK_HZ                      ((unsigned long)bsp_cpu_clock_hz())
 #ifndef configMINIMAL_STACK_SIZE
@@ -85,7 +87,7 @@ uint32_t bsp_cpu_clock_hz(void);
 #endif
 
 #if defined(KEEL_FREERTOS_PORT_ARM_CM3) || defined(KEEL_FREERTOS_PORT_ARM_CM4F) || \
-    defined(KEEL_FREERTOS_PORT_ARM_CM33_NTZ)
+    defined(KEEL_FREERTOS_PORT_ARM_CM7) || defined(KEEL_FREERTOS_PORT_ARM_CM33_NTZ)
 #ifndef configPRIO_BITS
 #define configPRIO_BITS                         4
 #endif
@@ -102,13 +104,13 @@ uint32_t bsp_cpu_clock_hz(void);
 #error "Unknown FreeRTOS port"
 #endif
 
-#define configASSERT(x)                         \
-    do                                          \
-    {                                           \
-        if ((x) == 0)                           \
-        {                                       \
-            bsp_fatal(KEEL_ERR_FAIL);           \
-        }                                       \
+#define configASSERT(x)                                                  \
+    do                                                                   \
+    {                                                                    \
+        if ((x) == 0)                                                    \
+        {                                                                \
+            core_assert_fail(__FILE__, (uint32_t)__LINE__, "configASSERT"); \
+        }                                                                \
     } while (0)
 /* clang-format on */
 

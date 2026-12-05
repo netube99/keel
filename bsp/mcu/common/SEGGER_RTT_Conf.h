@@ -34,9 +34,23 @@
 #define SEGGER_RTT_MODE_DEFAULT             SEGGER_RTT_MODE_NO_BLOCK_SKIP
 #endif
 
-/* Align Cortex-M3/M4F/M33 BASEPRI lock with FreeRTOS syscall priority (prio 5, 4 bits) */
+/* Derive Cortex-M3/M4F/M7/M33 BASEPRI lock from NVIC priority bits
+ * instead of hardcoding 0x50 (which masks high-priority ISRs on 3-bit NVICs). */
+#ifndef SEGGER_RTT_PRIO_BITS
+#ifdef __NVIC_PRIO_BITS
+#define SEGGER_RTT_PRIO_BITS                __NVIC_PRIO_BITS
+#else
+#define SEGGER_RTT_PRIO_BITS                (4u)
+#endif
+#endif
+
+#ifndef SEGGER_RTT_LOGICAL_MAX_PRIO
+#define SEGGER_RTT_LOGICAL_MAX_PRIO         (5u)
+#endif
+
 #ifndef SEGGER_RTT_MAX_INTERRUPT_PRIORITY
-#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY   (0x50)
+#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY \
+    ((SEGGER_RTT_LOGICAL_MAX_PRIO) << (8u - (SEGGER_RTT_PRIO_BITS)))
 #endif
 /* clang-format on */
 

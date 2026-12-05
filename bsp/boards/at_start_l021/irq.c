@@ -2,9 +2,15 @@
 #include "mcu_port.h"
 #include "core/types.h"
 
-#define FAULT_MAGIC 0xFA170002u
-#define SRAM_BASE_ADDR 0x20000000u
-#define SRAM_END_ADDR 0x20002400u
+#include <stddef.h>
+
+#define FAULT_MAGIC 0xFA170003u
+
+/* Reason: linker script SRAM boundary symbols */
+/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
+extern uint8_t _sram_start[];
+extern uint8_t _sram_end[];
+/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
 
 typedef struct
 {
@@ -14,37 +20,91 @@ typedef struct
     uint32_t pc;
     uint32_t lr;
     uint32_t psr;
+    uint32_t sp;
+    uint32_t cfsr;
+    uint32_t hfsr;
+    uint32_t mmfar;
+    uint32_t bfar;
     int32_t err;
+    uint32_t crc32;
 } fault_record_t;
 
 static fault_record_t g_fault_rec CORE_SECTION(".noinit");
 
 void at32l021_hardfault_save(const uint32_t *frame);
 
-/* Reason: fixed CMSIS interrupt vector name */
-void NMI_Handler(void) /* NOLINT(readability-identifier-naming) */
+static uint32_t fault_crc32(const uint8_t *data, size_t len)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+
+    for (size_t i = 0u; i < len; i++)
+    {
+        crc ^= (uint32_t)data[i];
+        for (uint32_t bit = 0u; bit < 8u; bit++)
+        {
+            uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
+            crc = (crc >> 1u) ^ (0xEDB88320u & mask);
+        }
+    }
+    return ~crc;
+}
+
+static void fault_finalize_and_flush(void)
 {
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
+    g_fault_rec.crc32 = fault_crc32((const uint8_t *)&g_fault_rec,
+                                    offsetof(fault_record_t, crc32));
+
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    SCB_CleanDCache_by_Addr((uint32_t *)&g_fault_rec,
+                            (int32_t)sizeof(g_fault_rec));
+#endif
+    __DSB();
+}
+
+static void fault_capture_scb_regs(void)
+{
+#if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
+    g_fault_rec.cfsr = SCB->CFSR;
+    g_fault_rec.hfsr = SCB->HFSR;
+    g_fault_rec.mmfar = SCB->MMFAR;
+    g_fault_rec.bfar = SCB->BFAR;
+#else
+    g_fault_rec.cfsr = 0u;
+    g_fault_rec.hfsr = 0u;
+    g_fault_rec.mmfar = 0u;
+    g_fault_rec.bfar = 0u;
+#endif
+}
+
+/* Reason: fixed CMSIS interrupt vector name */
+void NMI_Handler(void) /* NOLINT(readability-identifier-naming) */
+{
     g_fault_rec.type = (uint32_t)BSP_FAULT_NMI;
     g_fault_rec.pc = 0u;
     g_fault_rec.lr = 0u;
     g_fault_rec.psr = 0u;
+    g_fault_rec.sp = __get_MSP();
     g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
+    fault_capture_scb_regs();
+    fault_finalize_and_flush();
     NVIC_SystemReset();
 }
 
 void at32l021_hardfault_save(const uint32_t *frame)
 {
     uintptr_t addr = (uintptr_t)frame;
+    uintptr_t sram_start = (uintptr_t)_sram_start;
+    uintptr_t sram_end = (uintptr_t)_sram_end;
 
-    g_fault_rec.magic = FAULT_MAGIC;
-    g_fault_rec.magic_inv = ~FAULT_MAGIC;
     g_fault_rec.type = (uint32_t)BSP_FAULT_HARDFAULT;
+    g_fault_rec.sp = (uint32_t)addr;
     g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
+    fault_capture_scb_regs();
 
-    if ((addr >= SRAM_BASE_ADDR) && (addr <= (SRAM_END_ADDR - 32u)) &&
-        ((addr & 3u) == 0u))
+    if ((sram_end >= (sram_start + 32u)) && (addr >= sram_start) &&
+        (addr <= (sram_end - 32u)) && ((addr & 3u) == 0u))
     {
         g_fault_rec.lr = frame[5];
         g_fault_rec.pc = frame[6];
@@ -57,10 +117,11 @@ void at32l021_hardfault_save(const uint32_t *frame)
         g_fault_rec.psr = 0u;
     }
 
+    fault_finalize_and_flush();
     NVIC_SystemReset();
 }
 
-/* Reason: extract active stack frame pointer (MSP/PSP) and reset MSP on overflow */
+/* Reason: extract active stack frame (MSP/PSP); reset MSP only on overflow so valid frames are never clobbered */
 __attribute__((naked)) void
 HardFault_Handler(void) /* NOLINT(readability-identifier-naming) */
 {
@@ -73,8 +134,17 @@ HardFault_Handler(void) /* NOLINT(readability-identifier-naming) */
                    "1:\n"
                    "mrs  r0, msp\n"
                    "2:\n"
-                   "ldr  r1, =_estack\n"
-                   "msr  msp, r1\n"
+                   "mrs  r1, msp\n"
+                   "ldr  r2, =_sstack + 96\n"
+                   "cmp  r1, r2\n"
+                   "blo  3f\n"
+                   "ldr  r2, =_estack\n"
+                   "cmp  r1, r2\n"
+                   "bls  4f\n"
+                   "3:\n"
+                   "ldr  r2, =_estack\n"
+                   "msr  msp, r2\n"
+                   "4:\n"
                    "b    at32l021_hardfault_save\n");
 }
 
@@ -91,20 +161,32 @@ void PendSV_Handler(void) /* NOLINT(readability-identifier-naming) */
 
 void at32l021_save_fatal_fault(keel_err_t err, uint32_t lr)
 {
-    g_fault_rec.magic = FAULT_MAGIC;
-    g_fault_rec.magic_inv = ~FAULT_MAGIC;
     g_fault_rec.type = (uint32_t)BSP_FAULT_FATAL;
     g_fault_rec.pc = 0u;
     g_fault_rec.lr = lr;
     g_fault_rec.psr = 0u;
+    g_fault_rec.sp = __get_MSP();
     g_fault_rec.err = (int32_t)err;
+    fault_capture_scb_regs();
+    fault_finalize_and_flush();
 }
 
 bool at32l021_consume_last_fault(bsp_fault_info_t *out_info)
 {
+    uint32_t expected_crc = 0u;
+
     if ((g_fault_rec.magic != FAULT_MAGIC) ||
         (g_fault_rec.magic_inv != ~FAULT_MAGIC))
     {
+        return false;
+    }
+
+    expected_crc = fault_crc32((const uint8_t *)&g_fault_rec,
+                               offsetof(fault_record_t, crc32));
+    if (g_fault_rec.crc32 != expected_crc)
+    {
+        g_fault_rec.magic = 0u;
+        g_fault_rec.magic_inv = 0u;
         return false;
     }
 
@@ -114,9 +196,15 @@ bool at32l021_consume_last_fault(bsp_fault_info_t *out_info)
         out_info->pc = g_fault_rec.pc;
         out_info->lr = g_fault_rec.lr;
         out_info->psr = g_fault_rec.psr;
+        out_info->sp = g_fault_rec.sp;
+        out_info->cfsr = g_fault_rec.cfsr;
+        out_info->hfsr = g_fault_rec.hfsr;
+        out_info->mmfar = g_fault_rec.mmfar;
+        out_info->bfar = g_fault_rec.bfar;
         out_info->err = (keel_err_t)g_fault_rec.err;
     }
     g_fault_rec.magic = 0u;
     g_fault_rec.magic_inv = 0u;
+    g_fault_rec.crc32 = 0u;
     return true;
 }

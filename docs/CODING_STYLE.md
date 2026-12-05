@@ -29,7 +29,7 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 - Always use `{}` around `if`, `else`, `for`, `while`, `do` bodies; no single-line statements or multiple statements per line.
 - Initialize every local variable at declaration (`cppcoreguidelines-init-variables`).
 - Declare module-internal functions and variables `static`; mark immutable descriptors and read-only pointer parameters `const`.
-- Prefer `core/types.h` portability macros over raw compiler attributes: `CORE_NODISCARD`, `CORE_NORETURN`, `CORE_SECTION(sec)`, `CORE_USED`, `CORE_WEAK`, `UNUSED(x)`, `ARRAY_SIZE(arr)`.
+- Prefer `core/types.h` portability macros over raw compiler attributes: `CORE_NODISCARD`, `CORE_NORETURN`, `CORE_SECTION(sec)`, `CORE_USED`, `CORE_WEAK`, `CORE_ALIGNED(n)`, `UNUSED(x)`, `ARRAY_SIZE(arr)`.
 
 ## 2. Embedded Reliability Rules (Review & Design)
 

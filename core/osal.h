@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "core/err.h"
 #include "core/types.h"
+#include "keel_osal_cfg.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -13,31 +14,24 @@ extern "C"
 
 #define OSAL_WAIT_FOREVER UINT32_MAX
 
-/* Opaque static storage sizes (8-byte aligned, scaled by pointer width) */
-#if (UINTPTR_MAX > 0xFFFFFFFFu)
-#define OSAL_MUTEX_STORAGE_U64 24u
-#define OSAL_SEM_STORAGE_U64 24u
-#else
-#define OSAL_MUTEX_STORAGE_U64 12u
-#define OSAL_SEM_STORAGE_U64 12u
-#endif
-
 typedef struct
 {
-    uint64_t storage[OSAL_MUTEX_STORAGE_U64];
+    osal_storage_word_t storage[OSAL_MUTEX_STORAGE_WORDS];
     void *handle;
 } osal_mutex_t;
 
 typedef struct
 {
-    uint64_t storage[OSAL_SEM_STORAGE_U64];
+    osal_storage_word_t storage[OSAL_SEM_STORAGE_WORDS];
     void *handle;
 } osal_sem_t;
 
 /**
- * @brief Enter a critical section and return the previous interrupt/lock state.
+ * @brief Enter a short, non-blocking critical section and return prior mask state.
  * @note  Concurrency: Nestable when paired with @ref osal_irq_restore.
  * @note  ISR safety: ISR-safe on baremetal & RTOS ports.
+ * @note  CONTRACT: NEVER call any OS/RTOS API (osal_mutex_*, osal_sem_*,
+ *        osal_delay_*, or FreeRTOS APIs) while inside an osal_irq_save section.
  */
 uint32_t osal_irq_save(void);
 

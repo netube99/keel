@@ -2,8 +2,12 @@
 
 ## 1. Design Philosophy
 
-This firmware skeleton (`keel`) is designed for **restrained engineering** without global HAL bloat or heavy RTOS framework lock-in:
+This firmware skeleton (`keel`) is governed by **Restrained Minimalism & Practical Quality** — achieving rock-solid embedded reliability through the **smallest necessary mechanism**, without global HAL bloat, heavy RTOS lock-in, or ceremonial tooling/compliance sprawl:
 
+0. **Restraint Over Ceremony (Supreme Rule)**:
+   - Every abstraction, build option, preset, and check must earn its keep by preventing a real hardware, concurrency, or coupling failure.
+   - Prefer native compiler/linker guarantees (`-Werror`, `-Wstack-usage`, target-scoped CMake includes/macros, `keel_newlib_noheap`, `--gc-sections`) over custom Python wrapper frameworks, virtual boards, custom OTA binary patchers, or redundant budget scripts.
+   - **Never** add features solely for "certification optics" or speculative future requirements; when a product genuinely needs a bootloader packer, external simulator, or compliance pack, add it in that product repository, not the universal starter skeleton.
 1. **Libraries over Frameworks**: Vendor SDKs, CMSIS, and external packs live in `third_party/` as strictly read-only dependencies. Startup and control flow belong to this repository.
 2. **Compile-Time over Run-Time**: No dynamic device trees, string device lookups, or `malloc` registries. Hardware topology and peripheral instances are bound via static descriptors and injected `ops` tables.
 3. **No Global HAL — Self-Contained Driver `ops` (Dependency Inversion)**:
@@ -47,8 +51,11 @@ This firmware skeleton (`keel`) is designed for **restrained engineering** witho
 ## 3. Build & Artifact Governance
 
 - Every target isolates its build tree under `build/<board>_<rev>/`.
-- `cmake/fw_meta.cmake` injects `fw_meta_gen.h` (Board, PCB Rev, Git short hash, Dirty flag, Build type, UTC timestamp) into `core/fw_info.c`, linked into the fixed `.fw_info` flash section.
-- Embedded targets produce standardized `<board>_rev<rev>_<hash>[-dirty].{elf,bin,hex,map}` artifacts plus a Berkeley size report.
+- **Target-Scoped Flags & Multi-Image Topology**: `board.cmake` exports a reusable `keel_board` library plus `keel_board_configure_executable()` rather than hardcoding a single `firmware` executable, enabling multi-image builds (e.g., Bootloader + App) on the same board. CPU ISA/ABI flags live in `keel_arch_flags` (`INTERFACE`), third-party board configs live in isolated `cfg/{sdk,freertos,rtt}/` directories, and vendor/RTOS macros are strictly target-scoped (zero global `add_compile_definitions`).
+- **Reproducible Builds**: `-fmacro-prefix-map` and `-fdebug-prefix-map` strip host absolute paths from `__FILE__` and debug info; `cmake/fw_meta.cmake` injects `fw_meta_gen.h` (Board, PCB Rev, SemVer, Image Type, Git short hash, Dirty flag, Build type, strict UTC timestamp) into `core/fw_info.c` (explicitly aligned 132-byte read-only `fw_info_t` in `.fw_info`).
+- Embedded targets produce standardized `<board>_rev<rev>[_<image>]_<hash>[-dirty].{elf,bin,hex,map}` artifacts plus a Berkeley size report.
+- **Official Hardware Design Envelope**: `>= 16 KB Flash / >= 4 KB RAM` (baremetal) and `>= 32 KB Flash / >= 8 KB RAM` (FreeRTOS).
+- **Zero Code-Generator Backdoors**: Vendor GUI code-gen projects (CubeMX, Work Bench, SysConfig, MCUXpresso) belong strictly in untracked `tmp/`; only minimal distilled, BARR-C:2018-compliant setup code enters `bsp/`.
 
 ## 4. Long-Term Evolution Rules (Anti-Erosion)
 

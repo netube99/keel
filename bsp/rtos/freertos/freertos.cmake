@@ -4,9 +4,20 @@ if(NOT EXISTS "${FREERTOS_SRC_DIR}/tasks.c")
     message(FATAL_ERROR "FreeRTOS-Kernel not found at ${FREERTOS_SRC_DIR}")
 endif()
 
-set(FREERTOS_PORT_LIBS "")
+if(NOT DEFINED FREERTOS_PORT_LIBS)
+    set(FREERTOS_PORT_LIBS "")
+endif()
 
-if(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
+# Allow custom port overrides (e.g., ARM_CM7, RISC-V, SMP) via KEEL_FREERTOS_PORT_SRCS / KEEL_FREERTOS_PORT_INC
+if(DEFINED KEEL_FREERTOS_PORT_SRCS AND DEFINED KEEL_FREERTOS_PORT_INC)
+    set(FREERTOS_PORT_SRCS ${KEEL_FREERTOS_PORT_SRCS})
+    set(FREERTOS_PORT_INC ${KEEL_FREERTOS_PORT_INC})
+    if(NOT DEFINED KEEL_FREERTOS_PORT_DEF)
+        set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_CUSTOM=1)
+    else()
+        set(FREERTOS_PORT_DEF "${KEEL_FREERTOS_PORT_DEF}")
+    endif()
+elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0/port.c
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0/portasm.c
@@ -31,6 +42,14 @@ elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM4F")
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F
     )
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM4F=1)
+elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM7")
+    set(FREERTOS_PORT_SRCS
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM7/r0p1/port.c
+    )
+    set(FREERTOS_PORT_INC
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM7/r0p1
+    )
+    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM7=1)
 elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM33_NTZ")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure/port.c
@@ -40,6 +59,15 @@ elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM33_NTZ")
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure
     )
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM33_NTZ=1)
+elseif(KEEL_FREERTOS_PORT STREQUAL "RISC_V")
+    set(FREERTOS_PORT_SRCS
+        ${FREERTOS_SRC_DIR}/portable/GCC/RISC-V/port.c
+        ${FREERTOS_SRC_DIR}/portable/GCC/RISC-V/portASM.S
+    )
+    set(FREERTOS_PORT_INC
+        ${FREERTOS_SRC_DIR}/portable/GCC/RISC-V
+    )
+    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_RISCV=1)
 elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/ThirdParty/GCC/Posix/port.c
@@ -52,7 +80,10 @@ elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     set(FREERTOS_PORT_LIBS pthread)
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_POSIX=1)
 else()
-    message(FATAL_ERROR "Unsupported KEEL_FREERTOS_PORT='${KEEL_FREERTOS_PORT}'")
+    message(FATAL_ERROR
+        "Unsupported KEEL_FREERTOS_PORT='${KEEL_FREERTOS_PORT}'. "
+        "Use a built-in port or define KEEL_FREERTOS_PORT_SRCS & KEEL_FREERTOS_PORT_INC."
+    )
 endif()
 
 add_library(freertos_kernel STATIC
@@ -65,6 +96,13 @@ add_library(freertos_kernel STATIC
     ${FREERTOS_PORT_SRCS}
 )
 
+# Target-scoped RTOS macros (NEVER global add_compile_definitions — Zone A stays isolated)
+target_compile_definitions(freertos_kernel
+    PUBLIC
+        KEEL_USE_FREERTOS=1
+        ${FREERTOS_PORT_DEF}
+)
+
 target_include_directories(freertos_kernel
     SYSTEM PUBLIC
         ${FREERTOS_SRC_DIR}/include
@@ -73,15 +111,17 @@ target_include_directories(freertos_kernel
         ${CMAKE_CURRENT_LIST_DIR}
 )
 
-# Expose BOARD_DIR as PUBLIC so callers of FreeRTOSConfig.h see identical freertos_port_cfg.h macros
-if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}")
-    target_include_directories(freertos_kernel PUBLIC ${BOARD_DIR})
+# Expose ONLY board cfg/freertos/ so callers see freertos_port_cfg.h without leaking BOARD_DIR
+if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}/cfg/freertos")
+    target_include_directories(freertos_kernel PUBLIC ${BOARD_DIR}/cfg/freertos)
 endif()
 
 target_link_libraries(freertos_kernel
     PUBLIC
         ${FREERTOS_PORT_LIBS}
         keel_core
+    PRIVATE
+        keel_arch_flags
 )
 
 target_compile_options(freertos_kernel PRIVATE -w)
@@ -98,10 +138,6 @@ target_link_libraries(keel_rtos
         freertos_kernel
         keel_core
     PRIVATE
+        keel_arch_flags
         project_warnings
-)
-
-add_compile_definitions(
-    KEEL_USE_FREERTOS=1
-    ${FREERTOS_PORT_DEF}
 )
