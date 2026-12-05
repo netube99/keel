@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Lightweight BARR-C:2018 format, clang-tidy, and architecture gate for keel."""
+"""Lightweight BARR-C:2018 format, clang-tidy, and whitelist architecture gate for keel."""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
 import json
+import posixpath
 import re
 import shutil
 import stat
@@ -28,59 +29,64 @@ TIDY_DIRS = (
 )
 C_EXTENSIONS = {".c", ".h"}
 
-FORBIDDEN_INCLUDE_RE = re.compile(
-    r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE
-)
-# Globally forbidden across ALL 5 hardware-isolated layers (Zone A & Zone B).
-# Portable third-party middleware libs (e.g., LittleFS, nanopb) are exposed via
-# CMake SYSTEM include dirs (e.g., "lfs.h"), never via "third_party/..." paths.
-FORBIDDEN_HEADER_PATTERNS = (
-    re.compile(r"^at32"),
-    re.compile(r"^stm32"),
-    re.compile(r"^core_cm"),
-    re.compile(r"^cmsis"),
-    re.compile(r"^rtthread", re.IGNORECASE),
-    re.compile(r"^zephyr/", re.IGNORECASE),
-    re.compile(r"^third_party/"),
-    re.compile(r"^SEGGER_RTT", re.IGNORECASE),
-    re.compile(r"^bsp/[^/]+/"),
-    re.compile(r"_port\.h$"),
-    re.compile(r"^board_rev_cfg\.h$"),
-    re.compile(r"^irq\.h$"),
-)
+BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^">]+)[">]', re.MULTILINE)
+FIND_PROGRAM_RE = re.compile(r"find_program\(\s*\w+\s+([^\s\)]+)")
 
-# Native FreeRTOS headers: ALWAYS forbidden in Zone A (core/, drivers/,
-# portable middleware/). Allowed in Zone B (app/ and opt-in middleware/rtos/)
-# only when the project includes bsp/rtos/freertos.
-FREERTOS_HEADER_PATTERNS = (
-    re.compile(r"FreeRTOS", re.IGNORECASE),
-    re.compile(r"^task\.h$"),
-    re.compile(r"^queue\.h$"),
-    re.compile(r"^semphr\.h$"),
-    re.compile(r"^event_groups\.h$"),
-    re.compile(r"^stream_buffer\.h$"),
-    re.compile(r"^timers\.h$"),
-)
-
-LAYER_FORBIDDEN_INCLUDES: dict[str, tuple[re.Pattern[str], ...]] = {
-    "core": (
-        re.compile(r"^app/"),
-        re.compile(r"^middleware/"),
-        re.compile(r"^drivers/"),
-        re.compile(r"^bsp/"),
-    ),
-    "drivers": (
-        re.compile(r"^app/"),
-        re.compile(r"^middleware/"),
-        re.compile(r"^bsp/"),
-    ),
-    "middleware": (
-        re.compile(r"^app/"),
-        re.compile(r"^bsp/"),
-    ),
+# Strict C17 standard headers (+ <atomic> for C++17 ringbuf.h interop guard)
+C17_STD_HEADERS = {
+    "assert.h",
+    "complex.h",
+    "ctype.h",
+    "errno.h",
+    "fenv.h",
+    "float.h",
+    "inttypes.h",
+    "iso646.h",
+    "limits.h",
+    "locale.h",
+    "math.h",
+    "setjmp.h",
+    "signal.h",
+    "stdalign.h",
+    "stdarg.h",
+    "stdatomic.h",
+    "stdbool.h",
+    "stddef.h",
+    "stdint.h",
+    "stdio.h",
+    "stdlib.h",
+    "stdnoreturn.h",
+    "string.h",
+    "tgmath.h",
+    "time.h",
+    "uchar.h",
+    "wchar.h",
+    "wctype.h",
+    "atomic",
 }
 
-FIND_PROGRAM_RE = re.compile(r"find_program\(\s*\w+\s+([^\s\)]+)")
+CORE_GENERATED_HEADERS = {
+    "fw_meta_gen.h",
+    "keel_osal_cfg.h",
+}
+
+# Portable standalone third-party headers explicitly permitted in middleware/
+PORTABLE_MIDDLEWARE_HEADERS: set[str] = set()
+
+# FreeRTOS native headers permitted ONLY in Zone B (app/ and middleware/rtos/)
+FREERTOS_NATIVE_HEADERS = {
+    "FreeRTOS.h",
+    "task.h",
+    "queue.h",
+    "semphr.h",
+    "event_groups.h",
+    "stream_buffer.h",
+    "message_buffer.h",
+    "timers.h",
+    "projdefs.h",
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -90,6 +96,8 @@ class PresetInfo:
     board: str
     board_rev: str
     osal_backend: str
+    diag_backend: str
+    sanitizer: str
     toolchain_file: Path | None
 
 
@@ -99,36 +107,71 @@ def _expand_preset_vars(value: str, preset_name: str) -> str:
     )
 
 
+def _resolve_preset_entry(
+    name: str,
+    raw_map: dict[str, dict],
+    visiting: set[str],
+) -> dict:
+    if name in visiting:
+        raise ValueError(f"Cyclic preset inheritance detected at '{name}'")
+    entry = raw_map[name]
+    visiting.add(name)
+
+    merged: dict = {"cacheVariables": {}}
+    inherits = entry.get("inherits", [])
+    if isinstance(inherits, str):
+        inherits = [inherits]
+    for parent_name in inherits:
+        if parent_name not in raw_map:
+            raise ValueError(f"Preset '{name}' inherits unknown preset '{parent_name}'")
+        parent = _resolve_preset_entry(parent_name, raw_map, visiting)
+        for k, v in parent.items():
+            if k == "cacheVariables":
+                merged["cacheVariables"].update(v)
+            elif k not in ("name", "hidden", "inherits"):
+                merged[k] = v
+
+    for k, v in entry.items():
+        if k == "cacheVariables":
+            merged["cacheVariables"].update(v)
+        else:
+            merged[k] = v
+
+    visiting.remove(name)
+    return merged
+
+
 def discover_presets() -> list[PresetInfo]:
     presets_path = ROOT_DIR / "CMakePresets.json"
     if not presets_path.exists():
         return []
     data = json.loads(presets_path.read_text(encoding="utf-8"))
+    entries = data.get("configurePresets", [])
+    raw_map = {e["name"]: e for e in entries if e.get("name")}
     result: list[PresetInfo] = []
-    for entry in data.get("configurePresets", []):
-        if entry.get("hidden", False):
+    for raw_entry in entries:
+        if raw_entry.get("hidden", False):
             continue
-        name = entry.get("name", "")
+        name = raw_entry.get("name", "")
         if not name:
             continue
+        entry = _resolve_preset_entry(name, raw_map, set())
         raw_bin = entry.get("binaryDir", f"${{sourceDir}}/build/{name}")
         binary_dir = Path(_expand_preset_vars(raw_bin, name))
         cache = entry.get("cacheVariables", {})
-        board = str(cache.get("BOARD", "host_sim"))
-        board_rev = str(cache.get("BOARD_REV", "1_0"))
-        osal_backend = str(cache.get("KEEL_OSAL_BACKEND", "baremetal"))
         raw_tc = cache.get("CMAKE_TOOLCHAIN_FILE")
-        tc_path = (
-            Path(_expand_preset_vars(str(raw_tc), name)) if raw_tc else None
-        )
         result.append(
             PresetInfo(
                 name=name,
                 binary_dir=binary_dir,
-                board=board,
-                board_rev=board_rev,
-                osal_backend=osal_backend,
-                toolchain_file=tc_path,
+                board=str(cache.get("BOARD", "host_sim")),
+                board_rev=str(cache.get("BOARD_REV", "1_0")),
+                osal_backend=str(cache.get("KEEL_OSAL_BACKEND", "baremetal")),
+                diag_backend=str(cache.get("KEEL_DIAG_BACKEND", "uart")),
+                sanitizer=str(cache.get("KEEL_SANITIZER", "none")),
+                toolchain_file=(
+                    Path(_expand_preset_vars(str(raw_tc), name)) if raw_tc else None
+                ),
             )
         )
     return result
@@ -154,6 +197,14 @@ def preset_skip_reason(preset: PresetInfo) -> str | None:
             return "bsp/rtos/freertos not present"
         if not (ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c").exists():
             return "third_party/freertos_kernel not initialized"
+    if preset.diag_backend in ("rtt", "both"):
+        if not (ROOT_DIR / "third_party" / "segger_rtt" / "RTT" / "SEGGER_RTT.c").exists():
+            return "third_party/segger_rtt not initialized"
+    if preset.board == "at_start_l021":
+        if not (
+            ROOT_DIR / "third_party" / "at32l021_sdk" / "libraries" / "drivers" / "src" / "at32l021_crm.c"
+        ).exists():
+            return "third_party/at32l021_sdk not initialized"
     if preset.toolchain_file is not None:
         prog = _required_toolchain_program(preset.toolchain_file)
         if prog and not shutil.which(prog):
@@ -165,7 +216,9 @@ def find_primary_host_preset(presets: list[PresetInfo]) -> PresetInfo | None:
     eligible_host = [
         p
         for p in presets
-        if p.board == "host_sim" and preset_skip_reason(p) is None
+        if p.board == "host_sim"
+        and p.sanitizer == "none"
+        and preset_skip_reason(p) is None
     ]
     for p in eligible_host:
         if p.name == "host_sim":
@@ -242,30 +295,77 @@ def run_format(check_only: bool, files: list[Path] | None = None) -> int:
     return res.returncode
 
 
+def _strip_comments(text: str) -> str:
+    return LINE_COMMENT_RE.sub("", BLOCK_COMMENT_RE.sub("", text))
+
+
+def _is_include_allowed(
+    top_layer: str,
+    rel_posix: str,
+    inc_norm: str,
+    delim: str,
+    has_freertos: bool,
+) -> bool:
+    if inc_norm.startswith("../") or inc_norm.startswith("/"):
+        return False
+    if delim == "<" and inc_norm in C17_STD_HEADERS:
+        return True
+    if inc_norm == "core/osal_port.h":
+        return rel_posix == "core/osal.c"
+    if top_layer == "core":
+        return inc_norm.startswith("core/") or inc_norm in CORE_GENERATED_HEADERS
+    if top_layer == "drivers":
+        return inc_norm.startswith(("core/", "drivers/"))
+    if top_layer == "middleware":
+        if inc_norm.startswith(("core/", "drivers/", "middleware/")):
+            return True
+        if inc_norm in PORTABLE_MIDDLEWARE_HEADERS:
+            return True
+        return (
+            has_freertos
+            and rel_posix.startswith("middleware/rtos/")
+            and inc_norm in FREERTOS_NATIVE_HEADERS
+        )
+    if top_layer == "app":
+        if inc_norm.startswith(("core/", "drivers/", "middleware/", "app/")):
+            return True
+        if inc_norm == "bsp/bsp.h":
+            return True
+        return has_freertos and inc_norm in FREERTOS_NATIVE_HEADERS
+    return False
+
+
 def check_arch_boundaries() -> int:
+    """Strict source-level whitelist DAG check across isolated layers & bsp/mcu."""
     violations: list[str] = []
     has_freertos = (ROOT_DIR / "bsp" / "rtos" / "freertos").exists()
     files = iter_self_files(ARCH_ISOLATED_DIRS, C_EXTENSIONS)
+
     for path in files:
         rel = path.relative_to(ROOT_DIR)
         rel_posix = rel.as_posix()
         top_layer = rel.parts[0]
-        layer_patterns = LAYER_FORBIDDEN_INCLUDES.get(top_layer, ())
-        # Zone B: app/ and opt-in middleware/rtos/ may use native FreeRTOS when enabled
-        allow_freertos = has_freertos and (
-            top_layer == "app" or rel_posix.startswith("middleware/rtos/")
-        )
-        rtos_patterns = () if allow_freertos else FREERTOS_HEADER_PATTERNS
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for match in FORBIDDEN_INCLUDE_RE.finditer(text):
-            inc = match.group(1)
-            # core/osal.c is allowed to include core/osal_port.h
-            if inc == "core/osal_port.h" and rel_posix == "core/osal.c":
-                continue
-            for pat in (*FORBIDDEN_HEADER_PATTERNS, *rtos_patterns, *layer_patterns):
-                if pat.search(inc):
-                    violations.append(f"{rel}: forbidden include '{inc}'")
-                    break
+        clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for match in INCLUDE_RE.finditer(clean_text):
+            delim, raw_inc = match.group(1), match.group(2)
+            inc_norm = posixpath.normpath(raw_inc)
+            if not _is_include_allowed(
+                top_layer, rel_posix, inc_norm, delim, has_freertos
+            ):
+                violations.append(
+                    f"{rel}: include '{raw_inc}' not permitted by {top_layer}/ whitelist"
+                )
+
+    mcu_files = iter_self_files(("bsp/mcu",), C_EXTENSIONS)
+    for path in mcu_files:
+        rel = path.relative_to(ROOT_DIR)
+        clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for match in INCLUDE_RE.finditer(clean_text):
+            inc_norm = posixpath.normpath(match.group(2))
+            if inc_norm.startswith("bsp/boards/") or inc_norm == "board_rev_cfg.h":
+                violations.append(
+                    f"{rel}: bsp/mcu/ must not depend on board header '{match.group(2)}'"
+                )
 
     if violations:
         print("[arch-boundary] FAILED:", file=sys.stderr)
@@ -273,7 +373,7 @@ def check_arch_boundaries() -> int:
             print(f"  {v}", file=sys.stderr)
         return 1
 
-    print(f"[arch-boundary] OK ({len(files)} files checked)")
+    print(f"[arch-boundary] OK ({len(files) + len(mcu_files)} files checked)")
     return 0
 
 
@@ -290,8 +390,45 @@ def ensure_compile_commands(build_dir: Path, preset: str) -> Path | None:
     return cc_db
 
 
+_ARM_TIDY_EXTRA_ARGS: list[str] | None = None
+
+
+def _get_arm_tidy_extra_args() -> list[str]:
+    global _ARM_TIDY_EXTRA_ARGS
+    if _ARM_TIDY_EXTRA_ARGS is not None:
+        return _ARM_TIDY_EXTRA_ARGS
+
+    args: list[str] = ["--extra-arg=--target=arm-none-eabi"]
+    arm_gcc = shutil.which("arm-none-eabi-gcc")
+    if arm_gcc:
+        res = subprocess.run(
+            [arm_gcc, "-E", "-x", "c", "-v", "/dev/null"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        in_inc = False
+        for line in res.stderr.splitlines():
+            if "#include <...> search starts here:" in line:
+                in_inc = True
+                continue
+            if in_inc:
+                if line.startswith("End of search list."):
+                    break
+                inc = Path(line.strip()).resolve()
+                # Skip GCC internal headers (/lib/gcc/...) so Clang uses its own builtins.
+                if inc.exists() and "/lib/gcc/" not in inc.as_posix():
+                    args.append(f"--extra-arg=-isystem{inc}")
+    _ARM_TIDY_EXTRA_ARGS = args
+    return args
+
+
 def _tidy_batch(
-    clang_tidy: str, build_dir: Path, c_files: list[Path], werror: bool
+    clang_tidy: str,
+    build_dir: Path,
+    c_files: list[Path],
+    werror: bool,
+    is_arm_cross: bool = False,
 ) -> int:
     if not c_files:
         return 0
@@ -302,6 +439,8 @@ def _tidy_batch(
         "--quiet",
         "--extra-arg=-Wno-unknown-warning-option",
     ]
+    if is_arm_cross:
+        cmd.extend(_get_arm_tidy_extra_args())
     if werror:
         cmd.append("--warnings-as-errors=*")
     cmd.extend(str(p) for p in c_files)
@@ -314,7 +453,7 @@ def _tidy_batch(
     return res.returncode
 
 
-def run_lint(build_dir: Path | None, werror: bool) -> int:
+def run_lint(build_dir: Path | None, werror: bool, strict: bool = False) -> int:
     arch_rc = check_arch_boundaries()
     if arch_rc != 0:
         return arch_rc
@@ -342,29 +481,54 @@ def run_lint(build_dir: Path | None, werror: bool) -> int:
     if rc != 0:
         return rc
 
+    scanned_32bit_core = False
     for preset in presets:
-        if preset.name == primary.name:
+        if preset.name == primary.name or preset.sanitizer != "none":
             continue
         reason = preset_skip_reason(preset)
         if reason is not None:
+            if strict:
+                print(
+                    f"[lint] ERROR (strict): {preset.name} skipped: {reason}",
+                    file=sys.stderr,
+                )
+                return 1
             print(f"[lint] SKIP {preset.name}: {reason}")
             continue
         preset_cc_db = ensure_compile_commands(preset.binary_dir, preset.name)
         if preset_cc_db is None:
             return 1
-        # Lint bsp/ files for this preset plus any app/middleware files not yet linted
+
+        is_arm = (
+            preset.toolchain_file is not None
+            and "arm-none-eabi" in preset.toolchain_file.name
+        )
+        scan_core_32 = (
+            is_arm and preset.osal_backend == "freertos" and not scanned_32bit_core
+        )
+        prefixes = (
+            ("bsp/", "app/", "middleware/", "core/", "drivers/")
+            if scan_core_32
+            else ("bsp/", "app/", "middleware/")
+        )
         extra_files = c_files_from_compile_db(
             preset_cc_db,
-            include_prefixes=("bsp/", "app/", "middleware/"),
+            include_prefixes=prefixes,
             exclude_prefixes=("bsp/mcu/host/", "bsp/boards/host_sim/"),
         )
-        batch = [
-            f
-            for f in extra_files
-            if f.relative_to(ROOT_DIR).parts[0] == "bsp" or f not in linted_files
-        ]
+        if scan_core_32:
+            batch = extra_files
+            scanned_32bit_core = True
+        else:
+            batch = [
+                f
+                for f in extra_files
+                if f.relative_to(ROOT_DIR).parts[0] == "bsp" or f not in linted_files
+            ]
         linted_files.update(batch)
-        rc = _tidy_batch(clang_tidy, preset.binary_dir, batch, werror)
+        rc = _tidy_batch(
+            clang_tidy, preset.binary_dir, batch, werror, is_arm_cross=is_arm
+        )
         if rc != 0:
             return rc
 
@@ -386,17 +550,23 @@ def install_hooks() -> int:
     return 0
 
 
-def run_ci() -> int:
+def run_ci(strict: bool = False) -> int:
     rc = run_format(check_only=True)
     if rc != 0:
         return rc
-    rc = run_lint(build_dir=None, werror=True)
+    rc = run_lint(build_dir=None, werror=True, strict=strict)
     if rc != 0:
         return rc
 
     for preset in discover_presets():
         reason = preset_skip_reason(preset)
         if reason is not None:
+            if strict:
+                print(
+                    f"[ci] ERROR (strict): {preset.name} skipped: {reason}",
+                    file=sys.stderr,
+                )
+                return 1
             print(f"[ci] SKIP {preset.name}: {reason}")
             continue
 
@@ -418,9 +588,15 @@ def run_ci() -> int:
                     "--test-dir",
                     str(preset.binary_dir),
                     "--output-on-failure",
+                    "--timeout",
+                    "30",
                 ],
             ):
-                res = subprocess.run(cmd, cwd=ROOT_DIR)
+                try:
+                    res = subprocess.run(cmd, cwd=ROOT_DIR, timeout=30)
+                except subprocess.TimeoutExpired:
+                    print(f"[ci] TIMEOUT running {' '.join(cmd)}", file=sys.stderr)
+                    return 1
                 if res.returncode != 0:
                     return res.returncode
 
@@ -434,39 +610,22 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_fmt = sub.add_parser("format", help="Format self-written C/H files")
-    p_fmt.add_argument(
-        "--check",
-        action="store_true",
-        help="Check formatting without modifying files",
-    )
-    p_fmt.add_argument(
-        "--staged",
-        action="store_true",
-        help="Only check/format staged files in git index",
-    )
+    p_fmt.add_argument("--check", action="store_true", help="Check without modifying")
+    p_fmt.add_argument("--staged", action="store_true", help="Only staged git files")
 
     p_lint = sub.add_parser(
-        "lint", help="Run clang-tidy (all eligible presets) and architecture checks"
+        "lint", help="Run clang-tidy (all eligible presets) and whitelist arch check"
     )
-    p_lint.add_argument(
-        "--build-dir",
-        default=None,
-        help="Optional build directory override for primary host preset",
-    )
-    p_lint.add_argument(
-        "--no-werror",
-        action="store_true",
-        help="Do not treat clang-tidy warnings as errors",
-    )
+    p_lint.add_argument("--build-dir", default=None, help="Primary host build dir override")
+    p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")
+    p_lint.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
 
     p_all = sub.add_parser("all", help="Run format --check and lint")
-    p_all.add_argument(
-        "--build-dir",
-        default=None,
-        help="Optional build directory override for primary host preset",
-    )
+    p_all.add_argument("--build-dir", default=None, help="Primary host build dir override")
+    p_all.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
 
-    sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
+    p_ci = sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
+    p_ci.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
 
     sub.add_parser("install-hooks", help="Install git pre-commit hook")
 
@@ -489,17 +648,17 @@ def main() -> int:
 
     if args.command == "lint":
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
-        return run_lint(bdir, werror=not args.no_werror)
+        return run_lint(bdir, werror=not args.no_werror, strict=args.strict)
 
     if args.command == "all":
         rc = run_format(check_only=True)
         if rc != 0:
             return rc
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
-        return run_lint(bdir, werror=True)
+        return run_lint(bdir, werror=True, strict=args.strict)
 
     if args.command == "ci":
-        return run_ci()
+        return run_ci(strict=args.strict)
 
     if args.command == "install-hooks":
         return install_hooks()

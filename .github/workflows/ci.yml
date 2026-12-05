@@ -20,10 +20,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             cmake \
             ninja-build \
+            g++ \
             clang-format \
             clang-tidy \
             gcc-arm-none-eabi \
             libnewlib-arm-none-eabi
 
-      - name: Run full keel CI gate
-        run: python3 tools/check.py ci
+      - name: Run full strict keel CI gate
+        run: python3 tools/check.py ci --strict

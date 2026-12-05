@@ -7,6 +7,7 @@ if(NOT TARGET keel_newlib_noheap)
         PUBLIC
             keel_core
         PRIVATE
+            keel_arch_flags
             project_warnings
     )
 endif()

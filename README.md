@@ -4,8 +4,10 @@ A restrained, vendor- and OS-decoupled C17 firmware architecture with 5-layer fl
 
 - `host_sim`: Native host simulation target (baremetal OSAL, architecture decoupling gate)
 - `host_sim_freertos`: Native host simulation running **FreeRTOS-Kernel V11.3.3 LTS** (POSIX port)
+- `host_sim_asan`: Native host simulation with **AddressSanitizer + UndefinedBehaviorSanitizer**
 - `at_start_l021`: Artery **AT-START-L021 V1.0** (`AT32L021C8T7`, Cortex-M0+ @ 80 MHz, baremetal)
 - `at_start_l021_freertos`: Artery **AT-START-L021 V1.0** running **FreeRTOS-Kernel V11.3.3 LTS** (ARM_CM0 port, static allocation only)
+- `at_start_l021_rtt`: Artery **AT-START-L021 V1.0** with dual diagnostic output (`KEEL_DIAG_BACKEND=both`: UART + SEGGER RTT)
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for layering invariants, 4-stage boot sequence, and evolution rules, and [docs/CODING_STYLE.md](docs/CODING_STYLE.md) for the BARR-C:2018 coding standard and static check gates.
 

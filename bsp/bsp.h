@@ -24,6 +24,11 @@ typedef struct
     uint32_t pc;
     uint32_t lr;
     uint32_t psr;
+    uint32_t sp;
+    uint32_t cfsr;
+    uint32_t hfsr;
+    uint32_t mmfar;
+    uint32_t bfar;
     keel_err_t err;
 } bsp_fault_info_t;
 
@@ -67,6 +72,12 @@ bool bsp_last_fault(bsp_fault_info_t *out_info);
  * @brief Reload the hardware watchdog timer if enabled by the board.
  */
 void bsp_watchdog_kick(void);
+
+/**
+ * @brief Emit emergency diagnostic bytes without relying on SysTick or locks.
+ * @note  Safe to call from masked-IRQ assert/fatal paths (bounded register poll).
+ */
+void bsp_emergency_write(const char *data, size_t len);
 
 /**
  * @brief Handle an unrecoverable firmware error without returning.

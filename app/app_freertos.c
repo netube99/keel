@@ -1,9 +1,8 @@
 #include "app/app.h"
+#include "app/app_common.h"
 #include "bsp/bsp.h"
 
-#include "core/assert.h"
 #include "core/err.h"
-#include "core/fw_info.h"
 #include "core/log.h"
 #include "core/osal.h"
 #include "core/types.h"
@@ -14,9 +13,9 @@
 #include "queue.h"
 #include "task.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
-#define APP_TAG "app"
 #define APP_HEARTBEAT_PERIOD_MS 500u
 #define APP_WORKER_PERIOD_MS 200u
 #define APP_MUTEX_TIMEOUT_MS 100u
@@ -58,39 +57,16 @@ static StackType_t g_telemetry_stack[APP_TASK_STACK_WORDS];
 static drv_led_t *g_hb_led = NULL;
 static uint32_t g_max_cycles = 0u;
 
-static void app_assert_handler(const char *file, uint32_t line,
-                               const char *expr)
+static bool app_log_lock(void *ctx)
 {
-    LOG_E(APP_TAG, "ASSERT FAILED: %s (%s:%lu)", expr, file,
-          (unsigned long)line);
-    bsp_fatal(KEEL_ERR_FAIL);
+    osal_mutex_t *mtx = (osal_mutex_t *)ctx;
+    return (osal_mutex_lock(mtx, APP_MUTEX_TIMEOUT_MS) == KEEL_OK);
 }
 
-static void app_print_fw_info(void)
+static void app_log_unlock(void *ctx)
 {
-    const fw_info_t *info = fw_info_get();
-
-    LOG_I(APP_TAG, "=== Firmware Metadata ===");
-    LOG_I(APP_TAG, "Board : %s (rev %s)", info->board, info->board_rev);
-    LOG_I(APP_TAG, "Git   : %s%s", info->git_hash,
-          info->git_dirty ? "-dirty" : "");
-    LOG_I(APP_TAG, "Build : %s @ %s", info->build_type, info->build_time);
-}
-
-static const char *app_fault_type_str(bsp_fault_type_t type)
-{
-    switch (type)
-    {
-    case BSP_FAULT_HARDFAULT:
-        return "HardFault";
-    case BSP_FAULT_NMI:
-        return "NMI";
-    case BSP_FAULT_FATAL:
-        return "bsp_fatal";
-    case BSP_FAULT_NONE:
-    default:
-        return "none";
-    }
+    osal_mutex_t *mtx = (osal_mutex_t *)ctx;
+    osal_mutex_unlock(mtx);
 }
 
 static void app_worker_task_fn(void *arg)
@@ -105,11 +81,7 @@ static void app_worker_task_fn(void *arg)
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_WORKER_PERIOD_MS));
         if (kv_add_u32(&g_kv, APP_KV_KEY_WORKER_TICKS, 1u, &ticks) == KEEL_OK)
         {
-            if (osal_mutex_lock(&g_log_mtx, APP_MUTEX_TIMEOUT_MS) == KEEL_OK)
-            {
-                LOG_D(APP_TAG, "[worker] tick=%lu", (unsigned long)ticks);
-                osal_mutex_unlock(&g_log_mtx);
-            }
+            LOG_D(APP_TAG, "[worker] tick=%lu", (unsigned long)ticks);
         }
     }
 }
@@ -168,14 +140,10 @@ static void app_telemetry_task_fn(void *arg)
     {
         if (xQueueReceive(g_event_q, &ev, portMAX_DELAY) == pdTRUE)
         {
-            if (osal_mutex_lock(&g_log_mtx, APP_MUTEX_TIMEOUT_MS) == KEEL_OK)
-            {
-                LOG_I(APP_TAG,
-                      "[telemetry] hb #%lu (uptime=%lu ms, worker_ticks=%lu)",
-                      (unsigned long)ev.seq, (unsigned long)ev.uptime_ms,
-                      (unsigned long)ev.worker_ticks);
-                osal_mutex_unlock(&g_log_mtx);
-            }
+            LOG_I(APP_TAG,
+                  "[telemetry] hb #%lu (uptime=%lu ms, worker_ticks=%lu)",
+                  (unsigned long)ev.seq, (unsigned long)ev.uptime_ms,
+                  (unsigned long)ev.worker_ticks);
 
             if ((g_max_cycles > 0u) && (ev.seq >= g_max_cycles))
             {
@@ -193,53 +161,12 @@ static void app_telemetry_task_fn(void *arg)
 int app_run(uint32_t max_cycles)
 {
     keel_err_t err = KEEL_OK;
-    bsp_fault_info_t fault = {
-        .type = BSP_FAULT_NONE,
-        .pc = 0u,
-        .lr = 0u,
-        .psr = 0u,
-        .err = KEEL_OK,
-    };
 
-    core_assert_set_handler(app_assert_handler);
-
-    /* Stage 1: Clock tree, core timebase, early hardware prep */
-    err = bsp_stage1_early_init();
+    err = app_boot_stages_1_to_3();
     if (err != KEEL_OK)
     {
         return (int)err;
     }
-
-    /* Stage 2: Diagnostic UART and logging sink */
-    err = bsp_stage2_diag_init();
-    if (err != KEEL_OK)
-    {
-        return (int)err;
-    }
-
-    LOG_I(APP_TAG, "[Stage 1] Early clock & timebase ready");
-    LOG_I(APP_TAG, "[Stage 2] Diagnostic channel ready");
-    LOG_I(APP_TAG, "Reset : %s", bsp_reset_reason());
-    LOG_I(APP_TAG, "Clock : %s", bsp_clock_desc());
-    if (bsp_last_fault(&fault))
-    {
-        LOG_W(APP_TAG,
-              "Previous fault: %s (pc=0x%08lX lr=0x%08lX psr=0x%08lX err=%s)",
-              app_fault_type_str(fault.type), (unsigned long)fault.pc,
-              (unsigned long)fault.lr, (unsigned long)fault.psr,
-              keel_err_str(fault.err));
-    }
-    app_print_fw_info();
-
-    /* Stage 3: Board/external devices & self-check */
-    err = bsp_stage3_device_init();
-    if (err != KEEL_OK)
-    {
-        LOG_E(APP_TAG, "[Stage 3] Board device init failed: %s",
-              keel_err_str(err));
-        return (int)err;
-    }
-    LOG_I(APP_TAG, "[Stage 3] Board devices ready");
 
     err = kv_store_init(&g_kv, g_kv_slots, APP_KV_CAPACITY);
     if (err != KEEL_OK)
@@ -262,6 +189,7 @@ int app_run(uint32_t max_cycles)
     {
         return (int)err;
     }
+    log_set_lock(app_log_lock, app_log_unlock, &g_log_mtx);
 
     g_event_q = xQueueCreateStatic(APP_EVENT_QUEUE_LEN, sizeof(app_hb_event_t),
                                    g_event_q_storage, &g_event_q_buf);

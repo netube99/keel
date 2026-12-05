@@ -2,70 +2,85 @@
   "version": 3,
   "configurePresets": [
     {
-      "name": "host_sim",
-      "displayName": "Host Simulation (rev 1_0)",
+      "name": "_base_host",
+      "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/host_sim_1_0",
       "cacheVariables": {
         "BOARD": "host_sim",
         "BOARD_REV": "1_0",
         "CMAKE_BUILD_TYPE": "Debug"
       }
+    },
+    {
+      "name": "_base_arm_gcc",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "BOARD_REV": "1_0",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/arm-none-eabi-gcc.cmake",
+        "CMAKE_BUILD_TYPE": "MinSizeRel"
+      }
+    },
+    {
+      "name": "host_sim",
+      "displayName": "Host Simulation (rev 1_0)",
+      "inherits": "_base_host",
+      "binaryDir": "${sourceDir}/build/host_sim_1_0"
     },
     {
       "name": "host_sim_freertos",
       "displayName": "Host Simulation FreeRTOS LTS (rev 1_0)",
-      "generator": "Ninja",
+      "inherits": "_base_host",
       "binaryDir": "${sourceDir}/build/host_sim_freertos_1_0",
       "cacheVariables": {
-        "BOARD": "host_sim",
-        "BOARD_REV": "1_0",
-        "KEEL_OSAL_BACKEND": "freertos",
-        "CMAKE_BUILD_TYPE": "Debug"
+        "KEEL_OSAL_BACKEND": "freertos"
+      }
+    },
+    {
+      "name": "host_sim_asan",
+      "displayName": "Host Simulation ASan + UBSan (rev 1_0)",
+      "inherits": "_base_host",
+      "binaryDir": "${sourceDir}/build/host_sim_asan_1_0",
+      "cacheVariables": {
+        "KEEL_SANITIZER": "asan"
       }
     },
     {
       "name": "at_start_l021",
-      "displayName": "AT-START-L021 (rev 1_0)",
-      "generator": "Ninja",
+      "displayName": "AT-START-L021 Baremetal (rev 1_0)",
+      "inherits": "_base_arm_gcc",
       "binaryDir": "${sourceDir}/build/at_start_l021_1_0",
       "cacheVariables": {
-        "BOARD": "at_start_l021",
-        "BOARD_REV": "1_0",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/arm-none-eabi-gcc.cmake",
-        "CMAKE_BUILD_TYPE": "MinSizeRel"
+        "BOARD": "at_start_l021"
       }
     },
     {
       "name": "at_start_l021_freertos",
       "displayName": "AT-START-L021 FreeRTOS (rev 1_0)",
-      "generator": "Ninja",
+      "inherits": "_base_arm_gcc",
       "binaryDir": "${sourceDir}/build/at_start_l021_freertos_1_0",
       "cacheVariables": {
         "BOARD": "at_start_l021",
-        "BOARD_REV": "1_0",
-        "KEEL_OSAL_BACKEND": "freertos",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/arm-none-eabi-gcc.cmake",
-        "CMAKE_BUILD_TYPE": "MinSizeRel"
+        "KEEL_OSAL_BACKEND": "freertos"
+      }
+    },
+    {
+      "name": "at_start_l021_rtt",
+      "displayName": "AT-START-L021 UART+RTT (rev 1_0)",
+      "inherits": "_base_arm_gcc",
+      "binaryDir": "${sourceDir}/build/at_start_l021_rtt_1_0",
+      "cacheVariables": {
+        "BOARD": "at_start_l021",
+        "KEEL_DIAG_BACKEND": "both"
       }
     }
   ],
   "buildPresets": [
-    {
-      "name": "host_sim",
-      "configurePreset": "host_sim"
-    },
-    {
-      "name": "host_sim_freertos",
-      "configurePreset": "host_sim_freertos"
-    },
-    {
-      "name": "at_start_l021",
-      "configurePreset": "at_start_l021"
-    },
-    {
-      "name": "at_start_l021_freertos",
-      "configurePreset": "at_start_l021_freertos"
-    }
+    { "name": "host_sim", "configurePreset": "host_sim" },
+    { "name": "host_sim_freertos", "configurePreset": "host_sim_freertos" },
+    { "name": "host_sim_asan", "configurePreset": "host_sim_asan" },
+    { "name": "at_start_l021", "configurePreset": "at_start_l021" },
+    { "name": "at_start_l021_freertos", "configurePreset": "at_start_l021_freertos" },
+    { "name": "at_start_l021_rtt", "configurePreset": "at_start_l021_rtt" }
   ]
 }

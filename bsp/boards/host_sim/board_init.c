@@ -121,6 +121,11 @@ bool bsp_last_fault(bsp_fault_info_t *out_info)
         out_info->pc = 0u;
         out_info->lr = 0u;
         out_info->psr = 0u;
+        out_info->sp = 0u;
+        out_info->cfsr = 0u;
+        out_info->hfsr = 0u;
+        out_info->mmfar = 0u;
+        out_info->bfar = 0u;
         out_info->err = KEEL_OK;
     }
     return false;
@@ -128,6 +133,15 @@ bool bsp_last_fault(bsp_fault_info_t *out_info)
 
 void bsp_watchdog_kick(void)
 {
+}
+
+void bsp_emergency_write(const char *data, size_t len)
+{
+    if ((data != NULL) && (len > 0u))
+    {
+        (void)fwrite(data, 1u, len, stderr);
+        (void)fflush(stderr);
+    }
 }
 
 CORE_NORETURN void bsp_fatal(keel_err_t err)

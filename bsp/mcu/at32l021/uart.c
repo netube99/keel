@@ -97,3 +97,38 @@ keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg,
 
     return wait_usart_flag(cfg->usart, USART_TDC_FLAG, start, timeout_ms);
 }
+
+#define UART_EMERGENCY_POLL_LIMIT 50000u
+
+void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg,
+                                   const uint8_t *data, size_t len)
+{
+    if ((cfg == NULL) || (cfg->usart == NULL) || (data == NULL) || (len == 0u))
+    {
+        return;
+    }
+
+    for (size_t i = 0u; i < len; i++)
+    {
+        uint32_t polls = UART_EMERGENCY_POLL_LIMIT;
+        while ((usart_flag_get(cfg->usart, USART_TDBE_FLAG) == RESET) &&
+               (polls > 0u))
+        {
+            polls--;
+        }
+        if (polls == 0u)
+        {
+            return;
+        }
+        usart_data_transmit(cfg->usart, (uint16_t)data[i]);
+    }
+
+    {
+        uint32_t polls = UART_EMERGENCY_POLL_LIMIT;
+        while ((usart_flag_get(cfg->usart, USART_TDC_FLAG) == RESET) &&
+               (polls > 0u))
+        {
+            polls--;
+        }
+    }
+}

@@ -19,12 +19,13 @@ if(NOT TARGET keel_segger_rtt)
             ${CMAKE_CURRENT_LIST_DIR}
     )
 
-    # Expose BOARD_DIR so boards can optionally supply segger_rtt_board_cfg.h
-    if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}")
-        target_include_directories(segger_rtt PUBLIC ${BOARD_DIR})
+    # Expose ONLY board cfg/rtt/ for optional segger_rtt_board_cfg.h (never leak BOARD_DIR)
+    if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}/cfg/rtt")
+        target_include_directories(segger_rtt PUBLIC ${BOARD_DIR}/cfg/rtt)
     endif()
 
     target_compile_options(segger_rtt PRIVATE -w)
+    target_link_libraries(segger_rtt PRIVATE keel_arch_flags)
 
     add_library(keel_segger_rtt OBJECT
         ${CMAKE_CURRENT_LIST_DIR}/segger_rtt_sink.c
@@ -40,6 +41,7 @@ if(NOT TARGET keel_segger_rtt)
             segger_rtt
             keel_core
         PRIVATE
+            keel_arch_flags
             project_warnings
     )
 endif()

@@ -16,6 +16,8 @@ CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <=
 CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <=
                        sizeof(((osal_sem_t *)0)->storage),
                    "StaticSemaphore_t exceeds osal_sem_t storage");
+CORE_STATIC_ASSERT(configTICK_RATE_HZ == 1000,
+                   "osal_freertos requires configTICK_RATE_HZ == 1000");
 
 #ifdef KEEL_FREERTOS_PORT_CORTEX_M
 #ifdef KEEL_FREERTOS_SYSTICK_IS_CMSIS
@@ -29,6 +31,17 @@ void osal_freertos_systick_hook(void);
 
 static StaticTask_t g_idle_task_tcb;
 static StackType_t g_idle_task_stack[configMINIMAL_STACK_SIZE];
+static volatile bool g_tick_offset_latched = false;
+static volatile uint32_t g_tick_offset_ms = 0u;
+
+static bool osal_is_inside_isr(void)
+{
+#ifdef KEEL_FREERTOS_PORT_CORTEX_M
+    return (xPortIsInsideInterrupt() == pdTRUE);
+#else
+    return false;
+#endif
+}
 
 static TickType_t osal_ms_to_ticks(uint32_t timeout_ms)
 {
@@ -41,19 +54,41 @@ static TickType_t osal_ms_to_ticks(uint32_t timeout_ms)
 
 uint32_t osal_irq_save(void)
 {
+#if defined(configNUMBER_OF_CORES) && (configNUMBER_OF_CORES > 1)
+    return (uint32_t)taskENTER_CRITICAL_FROM_ISR();
+#else
     return (uint32_t)portSET_INTERRUPT_MASK_FROM_ISR();
+#endif
 }
 
 void osal_irq_restore(uint32_t state)
 {
+#if defined(configNUMBER_OF_CORES) && (configNUMBER_OF_CORES > 1)
+    taskEXIT_CRITICAL_FROM_ISR((UBaseType_t)state);
+#else
     portCLEAR_INTERRUPT_MASK_FROM_ISR(state);
+#endif
 }
 
 uint32_t osal_get_tick_ms(void)
 {
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
     {
-        return (uint32_t)xTaskGetTickCount();
+        TickType_t rtos_ticks = osal_is_inside_isr()
+                                    ? xTaskGetTickCountFromISR()
+                                    : xTaskGetTickCount();
+        if (!g_tick_offset_latched)
+        {
+            uint32_t irq_state = osal_irq_save();
+            if (!g_tick_offset_latched)
+            {
+                uint32_t port_ms = osal_port_tick_ms();
+                g_tick_offset_ms = (uint32_t)(port_ms - (uint32_t)rtos_ticks);
+                g_tick_offset_latched = true;
+            }
+            osal_irq_restore(irq_state);
+        }
+        return (uint32_t)(g_tick_offset_ms + (uint32_t)rtos_ticks);
     }
     return osal_port_tick_ms();
 }
@@ -83,9 +118,12 @@ void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
 
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
     {
-        TickType_t wake = (TickType_t)(*last_wake_ms);
+        TickType_t wake = 0u;
+
+        (void)osal_get_tick_ms();
+        wake = (TickType_t)(*last_wake_ms - g_tick_offset_ms);
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(period_ms));
-        *last_wake_ms = (uint32_t)wake;
+        *last_wake_ms = (uint32_t)(g_tick_offset_ms + (uint32_t)wake);
         return;
     }
 
@@ -188,23 +226,55 @@ keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
 keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
 {
     TickType_t ticks = 0u;
+    SemaphoreHandle_t handle = NULL;
 
     if ((sem == NULL) || (sem->handle == NULL))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
+    handle = (SemaphoreHandle_t)sem->handle;
+
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
     {
         ticks = osal_ms_to_ticks(timeout_ms);
+        if (xSemaphoreTake(handle, ticks) != pdTRUE)
+        {
+            return KEEL_ERR_TIMEOUT;
+        }
+        return KEEL_OK;
     }
 
-    if (xSemaphoreTake((SemaphoreHandle_t)sem->handle, ticks) != pdTRUE)
+    /* Pre-scheduler (Stage 1-3): poll + IRQ-masked WFI so DMA/IRQ init works */
     {
-        return KEEL_ERR_TIMEOUT;
-    }
+        uint32_t start_ms = osal_port_tick_ms();
+        for (;;)
+        {
+            uint32_t irq_state = 0u;
 
-    return KEEL_OK;
+            if (xSemaphoreTake(handle, 0u) == pdTRUE)
+            {
+                return KEEL_OK;
+            }
+
+            irq_state = osal_port_irq_save();
+            if (uxSemaphoreGetCountFromISR(handle) > 0u)
+            {
+                osal_port_irq_restore(irq_state);
+                continue;
+            }
+
+            if ((timeout_ms == 0u) ||
+                ((timeout_ms != OSAL_WAIT_FOREVER) &&
+                 ((uint32_t)(osal_port_tick_ms() - start_ms) >= timeout_ms)))
+            {
+                osal_port_irq_restore(irq_state);
+                return KEEL_ERR_TIMEOUT;
+            }
+
+            osal_port_wfi_from_irq_disabled(irq_state);
+        }
+    }
 }
 
 keel_err_t osal_sem_give(osal_sem_t *sem)

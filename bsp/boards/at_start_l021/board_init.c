@@ -284,6 +284,20 @@ void bsp_watchdog_kick(void)
     wdt_counter_reload();
 }
 
+void bsp_emergency_write(const char *data, size_t len)
+{
+#if BOARD_DIAG_USE_UART
+    at32l021_uart_write_emergency(&g_diag_uart, (const uint8_t *)data, len);
+#endif
+#if BOARD_DIAG_USE_RTT
+    bsp_rtt_log_sink(data, len, NULL);
+#endif
+#if !BOARD_DIAG_USE_UART && !BOARD_DIAG_USE_RTT
+    UNUSED(data);
+    UNUSED(len);
+#endif
+}
+
 CORE_NORETURN void bsp_fatal(keel_err_t err)
 {
     uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
