@@ -56,8 +56,7 @@ int app_run(uint32_t max_cycles)
             err = drv_led_toggle(hb_led);
             if (err != KEEL_OK)
             {
-                LOG_W(APP_TAG, "Heartbeat LED toggle failed: %s",
-                      keel_err_str(err));
+                LOG_W(APP_TAG, "Heartbeat LED toggle failed: %s", keel_err_str(err));
             }
         }
 
@@ -71,7 +70,6 @@ int app_run(uint32_t max_cycles)
         osal_delay_until(&last_wake_ms, period_ms);
     }
 
-    LOG_I(APP_TAG, "Completed %lu cycles, exiting cleanly",
-          (unsigned long)cycle);
+    LOG_I(APP_TAG, "Completed %lu cycles, exiting cleanly", (unsigned long)cycle);
     return 0;
 }

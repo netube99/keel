@@ -10,21 +10,17 @@
 
 #include <stddef.h>
 
-CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <=
-                       sizeof(((osal_mutex_t *)0)->storage),
+CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <= sizeof(((osal_mutex_t *)0)->storage),
                    "StaticSemaphore_t exceeds osal_mutex_t storage");
-CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <=
-                       sizeof(((osal_sem_t *)0)->storage),
+CORE_STATIC_ASSERT(sizeof(StaticSemaphore_t) <= sizeof(((osal_sem_t *)0)->storage),
                    "StaticSemaphore_t exceeds osal_sem_t storage");
-CORE_STATIC_ASSERT(configTICK_RATE_HZ == 1000,
-                   "osal_freertos requires configTICK_RATE_HZ == 1000");
+CORE_STATIC_ASSERT(configTICK_RATE_HZ == 1000, "osal_freertos requires configTICK_RATE_HZ == 1000");
 
 #ifdef KEEL_FREERTOS_PORT_CORTEX_M
 #ifdef KEEL_FREERTOS_SYSTICK_IS_CMSIS
 extern void SysTick_Handler(void); /* NOLINT(readability-identifier-naming) */
 #else
-extern void
-xPortSysTickHandler(void); /* NOLINT(readability-identifier-naming) */
+extern void xPortSysTickHandler(void); /* NOLINT(readability-identifier-naming) */
 #endif
 void osal_freertos_systick_hook(void);
 #endif
@@ -74,9 +70,8 @@ uint32_t osal_get_tick_ms(void)
 {
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
     {
-        TickType_t rtos_ticks = osal_is_inside_isr()
-                                    ? xTaskGetTickCountFromISR()
-                                    : xTaskGetTickCount();
+        TickType_t rtos_ticks =
+            osal_is_inside_isr() ? xTaskGetTickCountFromISR() : xTaskGetTickCount();
         if (!g_tick_offset_latched)
         {
             uint32_t irq_state = osal_irq_save();
@@ -162,8 +157,7 @@ keel_err_t osal_mutex_init(osal_mutex_t *mtx)
         return KEEL_ERR_INVALID_ARG;
     }
 
-    handle =
-        xSemaphoreCreateMutexStatic((StaticSemaphore_t *)(void *)mtx->storage);
+    handle = xSemaphoreCreateMutexStatic((StaticSemaphore_t *)(void *)mtx->storage);
     if (handle == NULL)
     {
         return KEEL_ERR_FAIL;
@@ -201,8 +195,7 @@ void osal_mutex_unlock(osal_mutex_t *mtx)
     CORE_ASSERT(xSemaphoreGive((SemaphoreHandle_t)mtx->handle) == pdTRUE);
 }
 
-keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
-                         uint32_t max_count)
+keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count, uint32_t max_count)
 {
     SemaphoreHandle_t handle = NULL;
 
@@ -211,9 +204,8 @@ keel_err_t osal_sem_init(osal_sem_t *sem, uint32_t initial_count,
         return KEEL_ERR_INVALID_ARG;
     }
 
-    handle = xSemaphoreCreateCountingStatic(
-        (UBaseType_t)max_count, (UBaseType_t)initial_count,
-        (StaticSemaphore_t *)(void *)sem->storage);
+    handle = xSemaphoreCreateCountingStatic((UBaseType_t)max_count, (UBaseType_t)initial_count,
+                                            (StaticSemaphore_t *)(void *)sem->storage);
     if (handle == NULL)
     {
         return KEEL_ERR_FAIL;
@@ -264,9 +256,8 @@ keel_err_t osal_sem_take(osal_sem_t *sem, uint32_t timeout_ms)
                 continue;
             }
 
-            if ((timeout_ms == 0u) ||
-                ((timeout_ms != OSAL_WAIT_FOREVER) &&
-                 ((uint32_t)(osal_port_tick_ms() - start_ms) >= timeout_ms)))
+            if ((timeout_ms == 0u) || ((timeout_ms != OSAL_WAIT_FOREVER) &&
+                                       ((uint32_t)(osal_port_tick_ms() - start_ms) >= timeout_ms)))
             {
                 osal_port_irq_restore(irq_state);
                 return KEEL_ERR_TIMEOUT;
@@ -327,8 +318,7 @@ void osal_freertos_systick_hook(void)
 }
 #endif
 
-void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf,
-                                   StackType_t **out_stack_buf,
+void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out_stack_buf,
                                    configSTACK_DEPTH_TYPE *out_stack_size)
 {
     *out_tcb_buf = &g_idle_task_tcb;
@@ -338,9 +328,8 @@ void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf,
 
 #if (configCHECK_FOR_STACK_OVERFLOW > 0)
 /* Reason: FreeRTOS prototype requires non-const char * */
-void vApplicationStackOverflowHook(
-    TaskHandle_t task,
-    char *task_name) /* NOLINT(readability-non-const-parameter) */
+void vApplicationStackOverflowHook(TaskHandle_t task,
+                                   char *task_name) /* NOLINT(readability-non-const-parameter) */
 {
     UNUSED(task);
     UNUSED(task_name);

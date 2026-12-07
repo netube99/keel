@@ -1,4 +1,8 @@
-#include "at32l021.h"
+#ifndef KEEL_CMSIS_HEADER
+#error "Define KEEL_CMSIS_HEADER via keel_mcu_add_cortex_m() before compiling cortex_m_osal.c"
+#endif
+
+#include KEEL_CMSIS_HEADER
 #include "core/osal_port.h"
 
 uint32_t osal_port_irq_save(void)

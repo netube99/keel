@@ -13,6 +13,19 @@
 #define UNUSED(x) ((void)(x))
 #endif
 
+/**
+ * @brief Explicitly discard a CORE_NODISCARD return value on best-effort paths.
+ */
+#ifndef CORE_IGNORE_RESULT
+#define CORE_IGNORE_RESULT(expr) \
+    do                           \
+    {                            \
+        if (expr)                \
+        {                        \
+        }                        \
+    } while (0)
+#endif
+
 #if defined(__GNUC__) || defined(__clang__) || defined(__ARMCC_VERSION)
 #define CORE_USED __attribute__((used))
 #define CORE_WEAK __attribute__((weak))
@@ -26,8 +39,7 @@
 #define CORE_NODISCARD
 #define CORE_ALIGNED(n) __attribute__((aligned(n)))
 #else
-#error \
-    "Unsupported compiler: define CORE_USED/CORE_WEAK/CORE_SECTION/CORE_ALIGNED in core/types.h"
+#error "Unsupported compiler: define CORE_USED/CORE_WEAK/CORE_SECTION/CORE_ALIGNED in core/types.h"
 #endif
 
 #if defined(__cplusplus)

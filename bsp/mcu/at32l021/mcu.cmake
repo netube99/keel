@@ -63,13 +63,15 @@ endif()
 target_compile_options(at32l021_sdk PRIVATE -w)
 target_link_libraries(at32l021_sdk PRIVATE keel_arch_flags)
 
+include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
+
 add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
-    ${CMAKE_CURRENT_LIST_DIR}/time.c
     ${CMAKE_CURRENT_LIST_DIR}/uart.c
-    ${CMAKE_CURRENT_LIST_DIR}/osal_port.c
     ${AT32L021_CMSIS_DIR}/device_support/startup/gcc/startup_at32l021.s
 )
+
+keel_mcu_add_cortex_m(CMSIS_HEADER "at32l021.h")
 
 target_include_directories(keel_mcu
     PUBLIC

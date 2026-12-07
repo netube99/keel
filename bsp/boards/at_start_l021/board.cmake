@@ -10,10 +10,9 @@ keel_board_setup_diag()
 set(BOARD_MAIN_SRC "${BOARD_DIR}/main.c")
 set(BOARD_DEFAULT_LINKER_SCRIPT "${BOARD_DIR}/at32l021c8t7.ld")
 
-# OBJECT library guarantees ISR vector overrides (irq.c) always bind over startup stubs.
+# OBJECT library guarantees board-level hooks and ISR overrides bind cleanly.
 add_library(keel_board OBJECT
     ${BOARD_DIR}/board_init.c
-    ${BOARD_DIR}/irq.c
 )
 
 target_compile_definitions(keel_board
@@ -75,19 +74,28 @@ function(keel_board_configure_executable TARGET_NAME)
     )
 
     if(TARGET_NAME STREQUAL "firmware")
-        find_program(PYOCD_EXECUTABLE pyocd)
+        find_program(PYOCD_EXECUTABLE pyocd HINTS "$ENV{HOME}/.local/bin")
         set(AT32L021_PACK "${CMAKE_SOURCE_DIR}/third_party/packs/ArteryTek.AT32L021_DFP.2.0.9.pack")
         set(PYOCD_PROBE_UID "" CACHE STRING "Optional CMSIS-DAP probe unique ID")
+        set(PYOCD_FREQ "1000k" CACHE STRING "SWD clock frequency passed to pyOCD (e.g. 250k, 1000k)")
+        set(PYOCD_EXTRA_ARGS "" CACHE STRING "Optional extra pyOCD flash flags (e.g. -M halt -e sector)")
         if(PYOCD_EXECUTABLE AND EXISTS "${AT32L021_PACK}")
-            set(PYOCD_UID_ARG "")
+            set(PYOCD_CMD_ARGS "")
             if(NOT "${PYOCD_PROBE_UID}" STREQUAL "")
-                set(PYOCD_UID_ARG -u "${PYOCD_PROBE_UID}")
+                list(APPEND PYOCD_CMD_ARGS -u "${PYOCD_PROBE_UID}")
+            endif()
+            if(NOT "${PYOCD_FREQ}" STREQUAL "")
+                list(APPEND PYOCD_CMD_ARGS -f "${PYOCD_FREQ}")
+            endif()
+            if(NOT "${PYOCD_EXTRA_ARGS}" STREQUAL "")
+                separate_arguments(PYOCD_EXTRA_LIST UNIX_COMMAND "${PYOCD_EXTRA_ARGS}")
+                list(APPEND PYOCD_CMD_ARGS ${PYOCD_EXTRA_LIST})
             endif()
             add_custom_target(flash
                 COMMAND "${PYOCD_EXECUTABLE}" flash
                         --pack "${AT32L021_PACK}"
                         -t at32l021c8t7
-                        ${PYOCD_UID_ARG}
+                        ${PYOCD_CMD_ARGS}
                         "$<TARGET_FILE:${TARGET_NAME}>"
                 DEPENDS ${TARGET_NAME}
                 USES_TERMINAL

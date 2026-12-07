@@ -40,5 +40,7 @@ int main()
         return 4;
     }
 
+    CORE_IGNORE_RESULT(ringbuf_init(&rb, storage, sizeof(storage)));
+
     return (std::memcmp(payload, out, sizeof(payload)) == 0) ? 0 : 5;
 }

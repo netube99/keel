@@ -49,6 +49,7 @@ CORE_NODISCARD keel_err_t bsp_stage3_device_init(void);
 
 /**
  * @brief Return the primary heartbeat LED instance (valid after Stage 3).
+ * @return Pointer to the heartbeat LED, or NULL on headless boards without one.
  */
 drv_led_t *bsp_heartbeat_led(void);
 

@@ -21,16 +21,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for layering invariants, 4-stag
 
 ## Clone with Submodules
 
-Third-party dependencies (`third_party/at32l021_sdk`, `third_party/freertos_kernel`, and `third_party/segger_rtt`) are managed as read-only Git submodules:
+Third-party dependencies (`third_party/freertos_kernel`, `third_party/segger_rtt`, and the opt-in `third_party/at32l021_sdk`) are managed as read-only Git submodules. `third_party/at32l021_sdk` is marked `update = none` in `.gitmodules` so it is **not** downloaded unless you explicitly opt in to build the AT-START-L021 demo:
 
 ```bash
-# Full clone (needed only if compiling the AT-START-L021 demo)
+# Default clone (fetches FreeRTOS + SEGGER RTT; skips AT32L021 demo SDK automatically)
 git clone --recursive <repo-url>
 
-# Starting a new board project without downloading the L021 SDK:
-git clone <repo-url>
-# (Optional, for FreeRTOS / SEGGER RTT projects)
-git submodule update --init third_party/freertos_kernel third_party/segger_rtt
+# Opt in ONLY when compiling the AT-START-L021 reference demo:
+git submodule update --init --checkout third_party/at32l021_sdk
 ```
 
 ## Build & Run
@@ -73,8 +71,8 @@ cmake --build build/custom
 ### 3. Flash (`AT-START-L021 V1.0`)
 ```bash
 cmake --build --preset at_start_l021 --target flash
-# Or specify probe UID when multiple CMSIS-DAP probes are attached:
-# cmake -B build/at_start_l021_1_0 -DPYOCD_PROBE_UID=<uid>
+# Optional probe UID / SWD clock / extra pyOCD flags:
+# cmake -B build/at_start_l021_1_0 -DPYOCD_PROBE_UID=<uid> -DPYOCD_FREQ=250k -DPYOCD_EXTRA_ARGS="-M halt -e sector"
 ```
 
 ### 4. Coding Standard & Full CI Gates (BARR-C:2018)
@@ -84,7 +82,10 @@ python3 tools/check.py all
 
 # Full local CI gate (format, lint, -Werror builds for all presets, ctest)
 python3 tools/check.py ci
+
+# Top-N per-function stack usage report from GCC .su files
+python3 tools/check.py stack
 ```
 
-### 5. Starting a Clean Product Project
-Reference `bsp/boards/at_start_l021/` and `bsp/mcu/at32l021/` during initial BSP/MCU bring-up, then remove the demo targets following the cleanup checklist in [AGENTS.md](AGENTS.md).
+### 5. Starting a Product Project
+Keep `bsp/boards/at_start_l021/` and `bsp/mcu/at32l021/` as non-compiled reference implementations, and detach the demo from product builds by removing `at_start_l021*` from `CMakePresets.json` (see [AGENTS.md](AGENTS.md)).
