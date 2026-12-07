@@ -418,19 +418,28 @@ def ensure_compile_commands(build_dir: Path, preset: str) -> Path | None:
     return cc_db
 
 
-_ARM_TIDY_EXTRA_ARGS: list[str] | None = None
+_CROSS_TIDY_EXTRA_ARGS: dict[str, list[str]] = {}
 
 
-def _get_arm_tidy_extra_args() -> list[str]:
-    global _ARM_TIDY_EXTRA_ARGS
-    if _ARM_TIDY_EXTRA_ARGS is not None:
-        return _ARM_TIDY_EXTRA_ARGS
+def _get_cross_tidy_extra_args(compiler_prog: str) -> list[str]:
+    if compiler_prog in _CROSS_TIDY_EXTRA_ARGS:
+        return _CROSS_TIDY_EXTRA_ARGS[compiler_prog]
 
-    args: list[str] = ["--extra-arg=--target=arm-none-eabi"]
-    arm_gcc = shutil.which("arm-none-eabi-gcc")
-    if arm_gcc:
+    args: list[str] = []
+    compiler = shutil.which(compiler_prog)
+    if compiler:
+        triple_res = subprocess.run(
+            [compiler, "-dumpmachine"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        triple = triple_res.stdout.strip()
+        if triple.startswith(("arm", "thumb", "riscv")):
+            args.append(f"--extra-arg=--target={triple}")
+
         res = subprocess.run(
-            [arm_gcc, "-E", "-x", "c", "-v", "/dev/null"],
+            [compiler, "-E", "-x", "c", "-v", "/dev/null"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,
@@ -447,7 +456,9 @@ def _get_arm_tidy_extra_args() -> list[str]:
                 # Skip GCC internal headers (/lib/gcc/...) so Clang uses its own builtins.
                 if inc.exists() and "/lib/gcc/" not in inc.as_posix():
                     args.append(f"--extra-arg=-isystem{inc}")
-    _ARM_TIDY_EXTRA_ARGS = args
+    elif "arm-none-eabi" in compiler_prog:
+        args.append("--extra-arg=--target=arm-none-eabi")
+    _CROSS_TIDY_EXTRA_ARGS[compiler_prog] = args
     return args
 
 
@@ -456,7 +467,7 @@ def _tidy_batch(
     build_dir: Path,
     c_files: list[Path],
     werror: bool,
-    is_arm_cross: bool = False,
+    cross_compiler: str | None = None,
 ) -> int:
     if not c_files:
         return 0
@@ -467,8 +478,8 @@ def _tidy_batch(
         "--quiet",
         "--extra-arg=-Wno-unknown-warning-option",
     ]
-    if is_arm_cross:
-        cmd.extend(_get_arm_tidy_extra_args())
+    if cross_compiler is not None:
+        cmd.extend(_get_cross_tidy_extra_args(cross_compiler))
     if werror:
         cmd.append("--warnings-as-errors=*")
     cmd.extend(str(p) for p in c_files)
@@ -527,12 +538,15 @@ def run_lint(build_dir: Path | None, werror: bool, strict: bool = False) -> int:
         if preset_cc_db is None:
             return 1
 
-        is_arm = (
-            preset.toolchain_file is not None
-            and "arm-none-eabi" in preset.toolchain_file.name
+        cross_compiler = (
+            _required_toolchain_program(preset.toolchain_file)
+            if preset.toolchain_file is not None
+            else None
         )
         scan_core_32 = (
-            is_arm and preset.osal_backend == "freertos" and not scanned_32bit_core
+            cross_compiler is not None
+            and preset.osal_backend == "freertos"
+            and not scanned_32bit_core
         )
         prefixes = (
             ("bsp/", "app/", "middleware/", "core/", "drivers/")
@@ -555,7 +569,11 @@ def run_lint(build_dir: Path | None, werror: bool, strict: bool = False) -> int:
             ]
         linted_files.update(batch)
         rc = _tidy_batch(
-            clang_tidy, preset.binary_dir, batch, werror, is_arm_cross=is_arm
+            clang_tidy,
+            preset.binary_dir,
+            batch,
+            werror,
+            cross_compiler=cross_compiler,
         )
         if rc != 0:
             return rc

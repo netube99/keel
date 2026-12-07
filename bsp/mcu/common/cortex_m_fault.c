@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#define FAULT_MAGIC 0xFA170003u
+#define FAULT_MAGIC 0xFA170004u
 
 /* Reason: linker script SRAM boundary symbols */
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
@@ -106,7 +106,7 @@ CORE_USED void cortex_m_hardfault_save(const uint32_t *frame)
     uintptr_t sram_end = (uintptr_t)_sram_end;
 
     bsp_fault_emergency_hook();
-    g_fault_rec.type = (uint32_t)BSP_FAULT_HARDFAULT;
+    g_fault_rec.type = (uint32_t)BSP_FAULT_EXCEPTION;
     g_fault_rec.sp = (uint32_t)addr;
     g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
     fault_capture_scb_regs();
@@ -186,13 +186,18 @@ bool bsp_last_fault(bsp_fault_info_t *out_info)
     {
         out_info->type = (bsp_fault_type_t)g_fault_rec.type;
         out_info->pc = g_fault_rec.pc;
-        out_info->lr = g_fault_rec.lr;
-        out_info->psr = g_fault_rec.psr;
+        out_info->ra = g_fault_rec.lr;
         out_info->sp = g_fault_rec.sp;
-        out_info->cfsr = g_fault_rec.cfsr;
-        out_info->hfsr = g_fault_rec.hfsr;
-        out_info->mmfar = g_fault_rec.mmfar;
-        out_info->bfar = g_fault_rec.bfar;
+        out_info->status = g_fault_rec.psr;
+        out_info->aux[0] = g_fault_rec.cfsr;
+        out_info->aux[1] = g_fault_rec.hfsr;
+        out_info->aux[2] = g_fault_rec.mmfar;
+        out_info->aux[3] = g_fault_rec.bfar;
+#if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
+        out_info->aux_desc = "cfsr/hfsr/mmfar/bfar";
+#else
+        out_info->aux_desc = NULL;
+#endif
         out_info->err = (keel_err_t)g_fault_rec.err;
     }
     g_fault_rec.magic = 0u;

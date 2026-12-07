@@ -13,15 +13,14 @@ Read this checklist whenever adding or modifying a real MCU (`bsp/mcu/<mcu>/`), 
 - **Zero Backdoors for Vendor GUI Code-Generators**:
   - Do **not** commit raw STM32CubeMX / AT32 Work Bench / TI SysConfig / MCUXpresso output into `bsp/` or add lint-exempt `generated/` directories.
   - Generate vendor reference projects under untracked `tmp/`, distill only the exact verified clock-tree, pinmux, DMA, or peripheral setup sequences, and write clean BARR-C:2018-compliant code under `bsp/mcu/<mcu>/` and `bsp/boards/<board>/`.
-- **Cortex-M shared runtime (`bsp/mcu/common/`)**:
-  - For Cortex-M MCUs, include `bsp/mcu/common/cortex_m.cmake` in `mcu.cmake` and call `keel_mcu_add_cortex_m(CMSIS_HEADER "<device>.h")` to attach the shared `cortex_m_osal.c` (6 `osal_port_*` hooks), `cortex_m_systick.c` (1 ms `SysTick_Handler` + wrap/IRQ-safe `osal_port_delay_ms`), and `cortex_m_fault.c` (Thumb-1 universal `HardFault_Handler`, `NMI_Handler`, `SVC_Handler`/`PendSV_Handler`, `.noinit` dual-magic + CRC32 persistence, `bsp_last_fault`, `bsp_fatal`).
-  - Only implement `uint32_t bsp_cpu_clock_hz(void)` in `bsp/mcu/<mcu>/clock.c` and call `cortex_m_systick_init()` in Stage 1.
-  - On Cortex-M3/M4/M7/M33, `cortex_m_dwt.h` provides lightweight inline `DWT->CYCCNT` cycle/microsecond timing helpers for ISR profiling.
-  - For non-Cortex-M MCUs (e.g., RISC-V), implement the 6 `core/osal_port.h` hooks, `bsp_cpu_clock_hz()`, and `SysTick` / fault persistence directly in `bsp/mcu/<mcu>/`.
+- **Opt-in shared kits (`bsp/mcu/common/`) — no `bsp/arch/` layer**:
+  - `bsp/mcu/common/` is a flat, strictly opt-in toolkit grouped by prefix (`cortex_m*`, `newlib_noheap*`, `segger_rtt*`). None of its files are mandatory for non-matching ISAs or toolchains.
+  - **Cortex-M MCUs**: include `bsp/mcu/common/cortex_m.cmake` in `mcu.cmake` and call `keel_mcu_add_cortex_m(CMSIS_HEADER "<device>.h")` to attach the shared `cortex_m_osal.c`, `cortex_m_systick.c`, and `cortex_m_fault.c` (plus optional `cortex_m_dwt.h` on M3/M4/M7/M33). Only implement `uint32_t bsp_cpu_clock_hz(void)` in `bsp/mcu/<mcu>/clock.c` and call `cortex_m_systick_init()` in Stage 1.
+  - **Other 32-bit C17 ISAs (RISC-V, TriCore, RH850, etc.)**: implement the 6 `core/osal_port.h` hooks, `bsp_cpu_clock_hz()`, 1 ms timebase, and fault persistence directly inside `bsp/mcu/<mcu>/` (only promote to flat `bsp/mcu/common/<isa>_*` once >=2 MCU families of that ISA share the code).
 - **Hardware robustness**:
   - Clock init should fall back to an internal oscillator if external crystal startup times out; every hardware flag poll must have a bounded timeout returning `KEEL_ERR_TIMEOUT` (use wrap-safe `(uint32_t)(osal_port_tick_ms() - start) >= timeout_ms` once timebase is active).
-  - Provide a SysTick-free bounded-polling emergency writer for `bsp_emergency_write()` so masked-IRQ assertions never deadlock waiting on `g_tick_ms`.
-- **Zero-heap newlib stubs**: Include `bsp/mcu/common/newlib_noheap.cmake` and link `keel_newlib_noheap` on embedded targets so dynamic heap is impossible (`_sbrk` fails with `ENOMEM`).
+  - Provide a tick-ISR-free bounded-polling emergency writer for `bsp_emergency_write()` so masked-IRQ assertions never deadlock waiting on the tick counter.
+- **Zero-heap newlib stubs (newlib-based GCC/Clang toolchains)**: Include `bsp/mcu/common/newlib_noheap.cmake` and link `keel_newlib_noheap` on embedded targets using newlib so dynamic heap is impossible (`_sbrk` fails with `ENOMEM`).
 - **SEGGER RTT diagnostic sink**: Use `keel_board_setup_diag()` (which includes `bsp/mcu/common/segger_rtt.cmake`) and wire `bsp_rtt_init()` / `bsp_rtt_log_sink` in Stage 2 (`KEEL_DIAG_BACKEND=rtt|both`). Override defaults (buffer sizes, `SEGGER_RTT_PRIO_BITS`, `SEGGER_RTT_LOGICAL_MAX_PRIO`) via an optional `bsp/boards/<board>/cfg/rtt/segger_rtt_board_cfg.h` — do not edit `third_party/segger_rtt/`.
 
 ## 2. New Board (`bsp/boards/<board>/`)
@@ -49,7 +48,7 @@ Read this checklist whenever adding or modifying a real MCU (`bsp/mcu/<mcu>/`), 
 
 ## 4. Fault Capture, IRQs & FreeRTOS Overrides
 - **Fault persistence & emergency shutdown (`bsp/mcu/common/cortex_m_fault.c`)**:
-  - Shared `cortex_m_fault.c` implements `.noinit` dual-word `magic` + `~magic` + CRC32 persistence, DCache flush, overflow-safe `HardFault_Handler`, `NMI_Handler`, `bsp_last_fault()`, and `bsp_fatal()`.
+  - Shared `cortex_m_fault.c` implements `.noinit` dual-word `magic` + `~magic` + CRC32 persistence, DCache flush, overflow-safe `HardFault_Handler`, `NMI_Handler`, `bsp_last_fault()` (mapping `CFSR/HFSR/MMFAR/BFAR` into `bsp_fault_info_t.aux[0..3]` with `aux_desc = "cfsr/hfsr/mmfar/bfar"` on CM3+), and `bsp_fatal()`.
   - Safety-critical boards (e.g., motor drives, power stages) should override the weak `void bsp_fault_emergency_hook(void)` to immediately disable hardware outputs before fault capture and reset.
 - **RTOS vector coexistence**: Baremetal `SVC_Handler` and `PendSV_Handler` stubs in `cortex_m_fault.c` are automatically guarded with `#ifndef KEEL_USE_FREERTOS`.
 - **Board-local FreeRTOS tuning**: Override kernel settings (e.g., `configMAX_PRIORITIES`, `configMINIMAL_STACK_SIZE`, `configPRIO_BITS`, `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`, `configUSE_TIMERS`) in `bsp/boards/<board>/cfg/freertos/freertos_port_cfg.h` (auto-included by `bsp/rtos/freertos/FreeRTOSConfig.h`) — do not edit the shared `FreeRTOSConfig.h` for board-specific values.
