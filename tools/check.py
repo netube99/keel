@@ -435,6 +435,9 @@ def _get_cross_tidy_extra_args(compiler_prog: str) -> list[str]:
             text=True,
         )
         triple = triple_res.stdout.strip()
+        if triple.startswith("riscv-"):
+            # Clang requires explicit XLEN (riscv32-*/riscv64-*) instead of generic riscv-*.
+            triple = "riscv32-" + triple[len("riscv-") :]
         if triple.startswith(("arm", "thumb", "riscv")):
             args.append(f"--extra-arg=--target={triple}")
 

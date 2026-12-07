@@ -54,6 +54,12 @@ CORE_NODISCARD keel_err_t bsp_stage3_device_init(void);
 drv_led_t *bsp_heartbeat_led(void);
 
 /**
+ * @brief Return the active CPU core clock frequency in Hz.
+ * @note  Implemented by each MCU clock module (e.g., bsp/mcu/<mcu>/clock.c).
+ */
+uint32_t bsp_cpu_clock_hz(void);
+
+/**
  * @brief Return a human-readable description of the active system clock source.
  */
 const char *bsp_clock_desc(void);
@@ -79,6 +85,13 @@ void bsp_watchdog_kick(void);
  * @note  Safe to call from masked-IRQ assert/fatal paths (bounded register poll).
  */
 void bsp_emergency_write(const char *data, size_t len);
+
+/**
+ * @brief Optional board-level emergency hook invoked before fault persistence and reset.
+ * @note  Default weak implementation is a no-op. Safety-critical boards (e.g., motor
+ *        drives, power stages) should override this to immediately disable outputs.
+ */
+void bsp_fault_emergency_hook(void);
 
 /**
  * @brief Handle an unrecoverable firmware error without returning.
