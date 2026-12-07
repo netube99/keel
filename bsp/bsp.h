@@ -10,10 +10,12 @@ extern "C"
 {
 #endif
 
+#define BSP_FAULT_AUX_COUNT 4u
+
 typedef enum
 {
     BSP_FAULT_NONE = 0,
-    BSP_FAULT_HARDFAULT = 1,
+    BSP_FAULT_EXCEPTION = 1,
     BSP_FAULT_NMI = 2,
     BSP_FAULT_FATAL = 3,
 } bsp_fault_type_t;
@@ -22,13 +24,11 @@ typedef struct
 {
     bsp_fault_type_t type;
     uint32_t pc;
-    uint32_t lr;
-    uint32_t psr;
+    uint32_t ra;
     uint32_t sp;
-    uint32_t cfsr;
-    uint32_t hfsr;
-    uint32_t mmfar;
-    uint32_t bfar;
+    uint32_t status;
+    uint32_t aux[BSP_FAULT_AUX_COUNT];
+    const char *aux_desc;
     keel_err_t err;
 } bsp_fault_info_t;
 
@@ -75,7 +75,7 @@ bool bsp_last_fault(bsp_fault_info_t *out_info);
 void bsp_watchdog_kick(void);
 
 /**
- * @brief Emit emergency diagnostic bytes without relying on SysTick or locks.
+ * @brief Emit emergency diagnostic bytes without relying on tick ISRs or locks.
  * @note  Safe to call from masked-IRQ assert/fatal paths (bounded register poll).
  */
 void bsp_emergency_write(const char *data, size_t len);

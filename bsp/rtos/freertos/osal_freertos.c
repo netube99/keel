@@ -32,8 +32,10 @@ static volatile uint32_t g_tick_offset_ms = 0u;
 
 static bool osal_is_inside_isr(void)
 {
-#ifdef KEEL_FREERTOS_PORT_CORTEX_M
+#if defined(KEEL_FREERTOS_PORT_CORTEX_M) || defined(xPortIsInsideInterrupt)
     return (xPortIsInsideInterrupt() == pdTRUE);
+#elif defined(KEEL_FREERTOS_IS_INSIDE_ISR)
+    return (KEEL_FREERTOS_IS_INSIDE_ISR() != 0);
 #else
     return false;
 #endif

@@ -100,6 +100,16 @@ uint32_t bsp_cpu_clock_hz(void);
 #define configKERNEL_INTERRUPT_PRIORITY         (configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY    (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
 #endif
+#elif defined(KEEL_FREERTOS_PORT_RISCV) || defined(KEEL_FREERTOS_PORT_CUSTOM)
+#ifndef configCPU_CLOCK_HZ
+#define configCPU_CLOCK_HZ                      ((unsigned long)bsp_cpu_clock_hz())
+#endif
+#ifndef configMINIMAL_STACK_SIZE
+#define configMINIMAL_STACK_SIZE                ((unsigned short)256)
+#endif
+#ifndef configCHECK_FOR_STACK_OVERFLOW
+#define configCHECK_FOR_STACK_OVERFLOW          2
+#endif
 #else
 #error "Unknown FreeRTOS port"
 #endif

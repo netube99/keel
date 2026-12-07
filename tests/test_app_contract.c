@@ -89,15 +89,16 @@ bool bsp_last_fault(bsp_fault_info_t *out_info)
     g_fake.inject_fault = false;
     if (out_info != NULL)
     {
-        out_info->type = BSP_FAULT_HARDFAULT;
+        out_info->type = BSP_FAULT_EXCEPTION;
         out_info->pc = 0x08001234u;
-        out_info->lr = 0x08001000u;
-        out_info->psr = 0x01000000u;
+        out_info->ra = 0x08001000u;
         out_info->sp = 0x200007C0u;
-        out_info->cfsr = 0x00010000u;
-        out_info->hfsr = 0x40000000u;
-        out_info->mmfar = 0u;
-        out_info->bfar = 0u;
+        out_info->status = 0x01000000u;
+        out_info->aux[0] = 0x00010000u;
+        out_info->aux[1] = 0x40000000u;
+        out_info->aux[2] = 0u;
+        out_info->aux[3] = 0u;
+        out_info->aux_desc = "mock_cause/mock_addr";
         out_info->err = KEEL_ERR_FAIL;
     }
     return true;

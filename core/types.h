@@ -1,9 +1,16 @@
 #ifndef CORE_TYPES_H
 #define CORE_TYPES_H
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#if defined(__cplusplus)
+static_assert(CHAR_BIT == 8, "keel requires 8-bit char targets (CHAR_BIT == 8)");
+#else
+_Static_assert(CHAR_BIT == 8, "keel requires 8-bit char targets (CHAR_BIT == 8)");
+#endif
 
 #ifndef ARRAY_SIZE
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
