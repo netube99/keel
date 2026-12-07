@@ -599,7 +599,22 @@ def install_hooks() -> int:
     return 0
 
 
-def run_stack_report(build_dir: Path | None, top_n: int) -> int:
+def run_stack_report(build_dir: Path | None, preset_name: str | None, top_n: int) -> int:
+    if preset_name is not None and build_dir is not None:
+        print("ERROR: specify either --preset or --build-dir, not both", file=sys.stderr)
+        return 1
+
+    if preset_name is not None:
+        presets = {p.name: p for p in discover_presets()}
+        if preset_name not in presets:
+            avail = ", ".join(sorted(presets)) or "(none)"
+            print(
+                f"ERROR: unknown preset '{preset_name}'. Available: {avail}",
+                file=sys.stderr,
+            )
+            return 1
+        build_dir = presets[preset_name].binary_dir
+
     search_root = build_dir if build_dir is not None else (ROOT_DIR / "build")
     if not search_root.exists():
         print(f"ERROR: build directory not found: {search_root}", file=sys.stderr)
@@ -610,25 +625,29 @@ def run_stack_report(build_dir: Path | None, top_n: int) -> int:
         print(f"No .su stack-usage files found under {search_root}. Build a GCC preset first.")
         return 0
 
-    records: list[tuple[int, str, str, str]] = []
+    grouped: dict[str, list[tuple[int, str, str]]] = {}
     for su_path in su_files:
-        preset_label = (
-            su_path.relative_to(search_root).parts[0]
-            if build_dir is None and len(su_path.relative_to(search_root).parts) > 1
-            else search_root.name
+        rel_parts = su_path.relative_to(search_root).parts
+        group_label = (
+            rel_parts[0] if build_dir is None and len(rel_parts) > 1 else search_root.name
         )
+        bucket = grouped.setdefault(group_label, [])
         for line in su_path.read_text(encoding="utf-8", errors="replace").splitlines():
             m = SU_LINE_RE.match(line.strip())
             if not m:
                 continue
             src, lineno, _col, func, size_s, kind = m.groups()
-            records.append((int(size_s), kind, f"{Path(src).name}:{lineno} {func}", preset_label))
+            bucket.append((int(size_s), kind, f"{Path(src).name}:{lineno} {func}"))
 
-    records.sort(key=lambda r: (-r[0], r[3], r[2]))
     limit = max(1, top_n)
-    print(f"[stack] Top {min(limit, len(records))} of {len(records)} functions under {search_root.name}:")
-    for size, kind, loc, preset in records[:limit]:
-        print(f"  {size:5d} B  [{kind:<15}]  ({preset})  {loc}")
+    for group_label in sorted(grouped):
+        records = grouped[group_label]
+        records.sort(key=lambda r: (-r[0], r[2]))
+        print(
+            f"[stack] {group_label}: Top {min(limit, len(records))} of {len(records)} functions:"
+        )
+        for size, kind, loc in records[:limit]:
+            print(f"  {size:5d} B  [{kind:<15}]  {loc}")
     return 0
 
 
@@ -636,10 +655,8 @@ def run_ci(strict: bool = False) -> int:
     rc = run_format(check_only=True)
     if rc != 0:
         return rc
-    rc = run_lint(build_dir=None, werror=True, strict=strict)
-    if rc != 0:
-        return rc
 
+    eligible_presets: list[PresetInfo] = []
     for preset in discover_presets():
         reason = preset_skip_reason(preset)
         if reason is not None:
@@ -651,14 +668,25 @@ def run_ci(strict: bool = False) -> int:
                 return 1
             print(f"[ci] SKIP {preset.name}: {reason}")
             continue
+        eligible_presets.append(preset)
 
-        for cmd in (
+    # Refresh CMake configure first so compile_commands.json reflects latest .cmake edits before lint.
+    for preset in eligible_presets:
+        res = subprocess.run(
             ["cmake", "--preset", preset.name, "-DENABLE_WERROR=ON"],
-            ["cmake", "--build", "--preset", preset.name],
-        ):
-            res = subprocess.run(cmd, cwd=ROOT_DIR)
-            if res.returncode != 0:
-                return res.returncode
+            cwd=ROOT_DIR,
+        )
+        if res.returncode != 0:
+            return res.returncode
+
+    rc = run_lint(build_dir=None, werror=True, strict=strict)
+    if rc != 0:
+        return rc
+
+    for preset in eligible_presets:
+        res = subprocess.run(["cmake", "--build", "--preset", preset.name], cwd=ROOT_DIR)
+        if res.returncode != 0:
+            return res.returncode
 
         if preset.board == "host_sim":
             cycles = "--cycles=3" if preset.osal_backend == "freertos" else "--cycles=2"
@@ -712,8 +740,9 @@ def main() -> int:
     p_stack = sub.add_parser(
         "stack", help="Report top-N stack-consuming functions from GCC .su files"
     )
+    p_stack.add_argument("--preset", default=None, help="CMake preset name to scan")
     p_stack.add_argument("--build-dir", default=None, help="Specific build directory to scan")
-    p_stack.add_argument("--top", type=int, default=15, help="Number of functions to display")
+    p_stack.add_argument("--top", type=int, default=10, help="Number of functions per build dir")
 
     sub.add_parser("install-hooks", help="Install git pre-commit hook")
 
@@ -750,7 +779,7 @@ def main() -> int:
 
     if args.command == "stack":
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
-        return run_stack_report(bdir, top_n=args.top)
+        return run_stack_report(bdir, preset_name=args.preset, top_n=args.top)
 
     if args.command == "install-hooks":
         return install_hooks()
