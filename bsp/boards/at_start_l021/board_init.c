@@ -1,5 +1,5 @@
 #include "bsp/bsp.h"
-#include "irq.h"
+#include "cortex_m.h"
 #include "mcu_port.h"
 #include "board_rev_cfg.h"
 #include "core/log.h"
@@ -162,7 +162,7 @@ keel_err_t bsp_stage1_early_init(void)
     wdt_counter_reload();
     wdt_enable();
 
-    return at32l021_port_time_init();
+    return cortex_m_systick_init();
 }
 
 #if BOARD_DIAG_USE_UART
@@ -171,8 +171,7 @@ static void board_log_uart_sink(const char *data, size_t len, const void *ctx)
     const at32l021_uart_cfg_t *uart = (const at32l021_uart_cfg_t *)ctx;
     if (uart != NULL)
     {
-        if (at32l021_uart_write(uart, (const uint8_t *)data, len, 100u) !=
-            KEEL_OK)
+        if (at32l021_uart_write(uart, (const uint8_t *)data, len, 100u) != KEEL_OK)
         {
             return;
         }
@@ -274,11 +273,6 @@ const char *bsp_reset_reason(void)
     return "UNKNOWN";
 }
 
-bool bsp_last_fault(bsp_fault_info_t *out_info)
-{
-    return at32l021_consume_last_fault(out_info);
-}
-
 void bsp_watchdog_kick(void)
 {
     wdt_counter_reload();
@@ -296,17 +290,4 @@ void bsp_emergency_write(const char *data, size_t len)
     UNUSED(data);
     UNUSED(len);
 #endif
-}
-
-CORE_NORETURN void bsp_fatal(keel_err_t err)
-{
-    uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
-
-    __disable_irq();
-    at32l021_save_fatal_fault(err, caller_lr);
-    NVIC_SystemReset();
-    for (;;)
-    {
-        __WFI();
-    }
 }

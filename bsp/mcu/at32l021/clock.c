@@ -1,3 +1,4 @@
+#include "cortex_m.h"
 #include "mcu_port.h"
 
 #define CLOCK_POLL_TIMEOUT 0x10000u
@@ -77,8 +78,6 @@ keel_err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
     }
     return KEEL_OK;
 }
-
-uint32_t bsp_cpu_clock_hz(void);
 
 uint32_t bsp_cpu_clock_hz(void)
 {

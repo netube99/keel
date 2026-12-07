@@ -1,10 +1,9 @@
 #include "mcu_port.h"
 #include "core/osal_port.h"
 
-static void config_uart_pin(gpio_type *port, uint16_t pin,
-                            gpio_pins_source_type pin_source,
-                            gpio_mux_sel_type mux,
-                            crm_periph_clock_type gpio_clk, gpio_pull_type pull)
+static void config_uart_pin(gpio_type *port, uint16_t pin, gpio_pins_source_type pin_source,
+                            gpio_mux_sel_type mux, crm_periph_clock_type gpio_clk,
+                            gpio_pull_type pull)
 {
     gpio_init_type gpio_init_struct;
 
@@ -22,20 +21,19 @@ static void config_uart_pin(gpio_type *port, uint16_t pin,
 
 keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg, uint32_t baudrate)
 {
-    if ((cfg == NULL) || (cfg->usart == NULL) || (cfg->tx_port == NULL) ||
-        (baudrate == 0u))
+    if ((cfg == NULL) || (cfg->usart == NULL) || (cfg->tx_port == NULL) || (baudrate == 0u))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
     crm_periph_clock_enable(cfg->usart_clk, TRUE);
-    config_uart_pin(cfg->tx_port, cfg->tx_pin, cfg->tx_pin_source, cfg->tx_mux,
-                    cfg->tx_gpio_clk, GPIO_PULL_NONE);
+    config_uart_pin(cfg->tx_port, cfg->tx_pin, cfg->tx_pin_source, cfg->tx_mux, cfg->tx_gpio_clk,
+                    GPIO_PULL_NONE);
 
     if (cfg->rx_port != NULL)
     {
-        config_uart_pin(cfg->rx_port, cfg->rx_pin, cfg->rx_pin_source,
-                        cfg->rx_mux, cfg->rx_gpio_clk, GPIO_PULL_UP);
+        config_uart_pin(cfg->rx_port, cfg->rx_pin, cfg->rx_pin_source, cfg->rx_mux,
+                        cfg->rx_gpio_clk, GPIO_PULL_UP);
     }
 
     usart_enable(cfg->usart, FALSE);
@@ -50,13 +48,12 @@ keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg, uint32_t baudrate)
     return KEEL_OK;
 }
 
-static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag,
-                                  uint32_t start, uint32_t timeout_ms)
+static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag, uint32_t start,
+                                  uint32_t timeout_ms)
 {
     while (usart_flag_get(usart, flag) == RESET)
     {
-        if ((timeout_ms == 0u) ||
-            ((uint32_t)(osal_port_tick_ms() - start) >= timeout_ms))
+        if ((timeout_ms == 0u) || ((uint32_t)(osal_port_tick_ms() - start) >= timeout_ms))
         {
             return KEEL_ERR_TIMEOUT;
         }
@@ -64,8 +61,7 @@ static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag,
     return KEEL_OK;
 }
 
-keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg,
-                               const uint8_t *data, size_t len,
+keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg, const uint8_t *data, size_t len,
                                uint32_t timeout_ms)
 {
     uint32_t start = osal_port_tick_ms();
@@ -100,8 +96,7 @@ keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg,
 
 #define UART_EMERGENCY_POLL_LIMIT 50000u
 
-void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg,
-                                   const uint8_t *data, size_t len)
+void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg, const uint8_t *data, size_t len)
 {
     if ((cfg == NULL) || (cfg->usart == NULL) || (data == NULL) || (len == 0u))
     {
@@ -111,8 +106,7 @@ void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg,
     for (size_t i = 0u; i < len; i++)
     {
         uint32_t polls = UART_EMERGENCY_POLL_LIMIT;
-        while ((usart_flag_get(cfg->usart, USART_TDBE_FLAG) == RESET) &&
-               (polls > 0u))
+        while ((usart_flag_get(cfg->usart, USART_TDBE_FLAG) == RESET) && (polls > 0u))
         {
             polls--;
         }
@@ -125,8 +119,7 @@ void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg,
 
     {
         uint32_t polls = UART_EMERGENCY_POLL_LIMIT;
-        while ((usart_flag_get(cfg->usart, USART_TDC_FLAG) == RESET) &&
-               (polls > 0u))
+        while ((usart_flag_get(cfg->usart, USART_TDC_FLAG) == RESET) && (polls > 0u))
         {
             polls--;
         }

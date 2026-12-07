@@ -13,15 +13,13 @@
 
 static volatile bool g_in_assert = false;
 
-static void app_emergency_log_sink(const char *data, size_t len,
-                                   const void *ctx)
+static void app_emergency_log_sink(const char *data, size_t len, const void *ctx)
 {
     UNUSED(ctx);
     bsp_emergency_write(data, len);
 }
 
-static void app_assert_handler(const char *file, uint32_t line,
-                               const char *expr)
+static void app_assert_handler(const char *file, uint32_t line, const char *expr)
 {
     (void)osal_irq_save();
 
@@ -33,8 +31,7 @@ static void app_assert_handler(const char *file, uint32_t line,
 
     /* Switch to lockless SysTick-free emergency sink to prevent deadlocks */
     log_enter_panic_mode(app_emergency_log_sink, NULL);
-    LOG_E(APP_TAG, "ASSERT FAILED: %s (%s:%lu)", expr, file,
-          (unsigned long)line);
+    LOG_E(APP_TAG, "ASSERT FAILED: %s (%s:%lu)", expr, file, (unsigned long)line);
     bsp_fatal(KEEL_ERR_FAIL);
 }
 
@@ -43,11 +40,10 @@ static void app_print_fw_info(void)
     const fw_info_t *info = fw_info_get();
 
     LOG_I(APP_TAG, "=== Firmware Metadata ===");
-    LOG_I(APP_TAG, "Board : %s (rev %s) v%u.%u.%u", info->board,
-          info->board_rev, (unsigned int)info->ver_major,
-          (unsigned int)info->ver_minor, (unsigned int)info->ver_patch);
-    LOG_I(APP_TAG, "Git   : %s%s", info->git_hash,
-          info->git_dirty ? "-dirty" : "");
+    LOG_I(APP_TAG, "Board : %s (rev %s) v%u.%u.%u", info->board, info->board_rev,
+          (unsigned int)info->ver_major, (unsigned int)info->ver_minor,
+          (unsigned int)info->ver_patch);
+    LOG_I(APP_TAG, "Git   : %s%s", info->git_hash, info->git_dirty ? "-dirty" : "");
     LOG_I(APP_TAG, "Build : %s @ %s", info->build_type, info->build_time);
 }
 
@@ -106,14 +102,12 @@ keel_err_t app_boot_stages_1_to_3(void)
     if (bsp_last_fault(&fault))
     {
         LOG_W(APP_TAG, "Prev fault: %s pc=0x%08lX lr=0x%08lX sp=0x%08lX err=%s",
-              app_fault_type_str(fault.type), (unsigned long)fault.pc,
-              (unsigned long)fault.lr, (unsigned long)fault.sp,
-              keel_err_str(fault.err));
+              app_fault_type_str(fault.type), (unsigned long)fault.pc, (unsigned long)fault.lr,
+              (unsigned long)fault.sp, keel_err_str(fault.err));
         if ((fault.cfsr != 0u) || (fault.hfsr != 0u))
         {
             LOG_W(APP_TAG, "Fault SCB: cfsr=0x%08lX hfsr=0x%08lX bfar=0x%08lX",
-                  (unsigned long)fault.cfsr, (unsigned long)fault.hfsr,
-                  (unsigned long)fault.bfar);
+                  (unsigned long)fault.cfsr, (unsigned long)fault.hfsr, (unsigned long)fault.bfar);
         }
     }
     app_print_fw_info();
@@ -122,8 +116,7 @@ keel_err_t app_boot_stages_1_to_3(void)
     err = bsp_stage3_device_init();
     if (err != KEEL_OK)
     {
-        LOG_E(APP_TAG, "[Stage 3] Board device init failed: %s",
-              keel_err_str(err));
+        LOG_E(APP_TAG, "[Stage 3] Board device init failed: %s", keel_err_str(err));
         return err;
     }
     LOG_I(APP_TAG, "[Stage 3] Board devices ready");

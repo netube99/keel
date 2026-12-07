@@ -1,4 +1,9 @@
-#include "mcu_port.h"
+#ifndef KEEL_CMSIS_HEADER
+#error "Define KEEL_CMSIS_HEADER via keel_mcu_add_cortex_m() before compiling cortex_m_systick.c"
+#endif
+
+#include KEEL_CMSIS_HEADER
+#include "cortex_m.h"
 #include "core/osal_port.h"
 
 static volatile uint32_t g_tick_ms = 0u;
@@ -7,10 +12,7 @@ static volatile uint32_t g_tick_ms = 0u;
 extern void osal_freertos_systick_hook(void);
 #endif
 
-/* Reason: fixed CMSIS interrupt vector name */
-void SysTick_Handler(void); /* NOLINT(readability-identifier-naming) */
-
-void SysTick_Handler(void) /* NOLINT(readability-identifier-naming) */
+void SysTick_Handler(void)
 {
     g_tick_ms++;
 #ifdef KEEL_USE_FREERTOS
@@ -18,10 +20,12 @@ void SysTick_Handler(void) /* NOLINT(readability-identifier-naming) */
 #endif
 }
 
-keel_err_t at32l021_port_time_init(void)
+keel_err_t cortex_m_systick_init(void)
 {
+    uint32_t ticks = bsp_cpu_clock_hz() / 1000u;
+
     g_tick_ms = 0u;
-    if (SysTick_Config(system_core_clock / 1000u) != 0u)
+    if ((ticks == 0u) || (SysTick_Config(ticks) != 0u))
     {
         return KEEL_ERR_FAIL;
     }

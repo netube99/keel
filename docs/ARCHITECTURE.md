@@ -15,7 +15,7 @@ This firmware skeleton (`keel`) is governed by **Restrained Minimalism & Practic
    - `bsp/` implements hardware directly against the native vendor SDK and injects those callbacks into `drivers/` instances — zero extra translation layer, zero lowest-common-denominator loss, and `drivers/` files remain 100% standalone reusable assets.
 4. **5-Layer Flat Unidirectional DAG**:
    ```text
-   app/         ──┬──> bsp/bsp.h (board contract)
+   app/         ──┬──> bsp/bsp.h, bsp/bsp_*.h (hardware-free board contracts)
                   ├──> middleware/
                   ├──> drivers/
                   └──> core/
@@ -23,8 +23,8 @@ This firmware skeleton (`keel`) is governed by **Restrained Minimalism & Practic
    middleware/  ──> drivers/, core/
    drivers/     ──> core/
 
-   bsp/bsp.h           ──> drivers/, core/
-   bsp/boards/<board>/ ──> bsp/bsp.h, drivers/, bsp/mcu/<mcu>/, core/
+   bsp/bsp*.h          ──> drivers/, core/
+   bsp/boards/<board>/ ──> bsp/bsp*.h, drivers/, bsp/mcu/<mcu>/, core/
    bsp/mcu/<mcu>/      ──> core/, third_party/
    bsp/rtos/<rtos>/    ──> core/, third_party/
    ```

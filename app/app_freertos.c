@@ -111,14 +111,12 @@ static void app_heartbeat_task_fn(void *arg)
 
         ev.seq = seq;
         ev.uptime_ms = osal_get_tick_ms();
-        if (kv_get_u32(&g_kv, APP_KV_KEY_WORKER_TICKS, &ev.worker_ticks) !=
-            KEEL_OK)
+        if (kv_get_u32(&g_kv, APP_KV_KEY_WORKER_TICKS, &ev.worker_ticks) != KEEL_OK)
         {
             ev.worker_ticks = 0u;
         }
 
-        if (xQueueSend(g_event_q, &ev, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) !=
-            pdTRUE)
+        if (xQueueSend(g_event_q, &ev, pdMS_TO_TICKS(APP_MUTEX_TIMEOUT_MS)) != pdTRUE)
         {
             LOG_W(APP_TAG, "[hb] queue send timeout");
         }
@@ -140,8 +138,7 @@ static void app_telemetry_task_fn(void *arg)
     {
         if (xQueueReceive(g_event_q, &ev, portMAX_DELAY) == pdTRUE)
         {
-            LOG_I(APP_TAG,
-                  "[telemetry] hb #%lu (uptime=%lu ms, worker_ticks=%lu)",
+            LOG_I(APP_TAG, "[telemetry] hb #%lu (uptime=%lu ms, worker_ticks=%lu)",
                   (unsigned long)ev.seq, (unsigned long)ev.uptime_ms,
                   (unsigned long)ev.worker_ticks);
 
@@ -191,8 +188,8 @@ int app_run(uint32_t max_cycles)
     }
     log_set_lock(app_log_lock, app_log_unlock, &g_log_mtx);
 
-    g_event_q = xQueueCreateStatic(APP_EVENT_QUEUE_LEN, sizeof(app_hb_event_t),
-                                   g_event_q_storage, &g_event_q_buf);
+    g_event_q = xQueueCreateStatic(APP_EVENT_QUEUE_LEN, sizeof(app_hb_event_t), g_event_q_storage,
+                                   &g_event_q_buf);
     if (g_event_q == NULL)
     {
         return (int)KEEL_ERR_FAIL;
@@ -201,13 +198,12 @@ int app_run(uint32_t max_cycles)
     g_hb_led = bsp_heartbeat_led();
     g_max_cycles = max_cycles;
 
-    if ((xTaskCreateStatic(app_worker_task_fn, "worker", APP_TASK_STACK_WORDS,
-                           NULL, 1u, g_worker_stack, &g_worker_tcb) == NULL) ||
-        (xTaskCreateStatic(app_heartbeat_task_fn, "hb", APP_TASK_STACK_WORDS,
-                           NULL, 2u, g_hb_stack, &g_hb_tcb) == NULL) ||
-        (xTaskCreateStatic(app_telemetry_task_fn, "telem", APP_TASK_STACK_WORDS,
-                           NULL, 3u, g_telemetry_stack,
-                           &g_telemetry_tcb) == NULL))
+    if ((xTaskCreateStatic(app_worker_task_fn, "worker", APP_TASK_STACK_WORDS, NULL, 1u,
+                           g_worker_stack, &g_worker_tcb) == NULL) ||
+        (xTaskCreateStatic(app_heartbeat_task_fn, "hb", APP_TASK_STACK_WORDS, NULL, 2u, g_hb_stack,
+                           &g_hb_tcb) == NULL) ||
+        (xTaskCreateStatic(app_telemetry_task_fn, "telem", APP_TASK_STACK_WORDS, NULL, 3u,
+                           g_telemetry_stack, &g_telemetry_tcb) == NULL))
     {
         return (int)KEEL_ERR_FAIL;
     }

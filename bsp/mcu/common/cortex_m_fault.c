@@ -1,5 +1,10 @@
-#include "irq.h"
-#include "mcu_port.h"
+#ifndef KEEL_CMSIS_HEADER
+#error "Define KEEL_CMSIS_HEADER via keel_mcu_add_cortex_m() before compiling cortex_m_fault.c"
+#endif
+
+#include KEEL_CMSIS_HEADER
+#include "bsp/bsp.h"
+#include "cortex_m.h"
 #include "core/types.h"
 
 #include <stddef.h>
@@ -31,7 +36,11 @@ typedef struct
 
 static fault_record_t g_fault_rec CORE_SECTION(".noinit");
 
-void at32l021_hardfault_save(const uint32_t *frame);
+void cortex_m_hardfault_save(const uint32_t *frame);
+
+CORE_WEAK void bsp_fault_emergency_hook(void)
+{
+}
 
 static uint32_t fault_crc32(const uint8_t *data, size_t len)
 {
@@ -53,12 +62,10 @@ static void fault_finalize_and_flush(void)
 {
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
-    g_fault_rec.crc32 = fault_crc32((const uint8_t *)&g_fault_rec,
-                                    offsetof(fault_record_t, crc32));
+    g_fault_rec.crc32 = fault_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
 
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
-    SCB_CleanDCache_by_Addr((uint32_t *)&g_fault_rec,
-                            (int32_t)sizeof(g_fault_rec));
+    SCB_CleanDCache_by_Addr((uint32_t *)&g_fault_rec, (int32_t)sizeof(g_fault_rec));
 #endif
     __DSB();
 }
@@ -78,9 +85,9 @@ static void fault_capture_scb_regs(void)
 #endif
 }
 
-/* Reason: fixed CMSIS interrupt vector name */
-void NMI_Handler(void) /* NOLINT(readability-identifier-naming) */
+void NMI_Handler(void)
 {
+    bsp_fault_emergency_hook();
     g_fault_rec.type = (uint32_t)BSP_FAULT_NMI;
     g_fault_rec.pc = 0u;
     g_fault_rec.lr = 0u;
@@ -92,19 +99,20 @@ void NMI_Handler(void) /* NOLINT(readability-identifier-naming) */
     NVIC_SystemReset();
 }
 
-void at32l021_hardfault_save(const uint32_t *frame)
+CORE_USED void cortex_m_hardfault_save(const uint32_t *frame)
 {
     uintptr_t addr = (uintptr_t)frame;
     uintptr_t sram_start = (uintptr_t)_sram_start;
     uintptr_t sram_end = (uintptr_t)_sram_end;
 
+    bsp_fault_emergency_hook();
     g_fault_rec.type = (uint32_t)BSP_FAULT_HARDFAULT;
     g_fault_rec.sp = (uint32_t)addr;
     g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
     fault_capture_scb_regs();
 
-    if ((sram_end >= (sram_start + 32u)) && (addr >= sram_start) &&
-        (addr <= (sram_end - 32u)) && ((addr & 3u) == 0u))
+    if ((sram_end >= (sram_start + 32u)) && (addr >= sram_start) && (addr <= (sram_end - 32u)) &&
+        ((addr & 3u) == 0u))
     {
         g_fault_rec.lr = frame[5];
         g_fault_rec.pc = frame[6];
@@ -121,9 +129,8 @@ void at32l021_hardfault_save(const uint32_t *frame)
     NVIC_SystemReset();
 }
 
-/* Reason: extract active stack frame (MSP/PSP); reset MSP only on overflow so valid frames are never clobbered */
-__attribute__((naked)) void
-HardFault_Handler(void) /* NOLINT(readability-identifier-naming) */
+/* Reason: extract active stack frame (MSP/PSP) across M0..M33; reset MSP only on overflow */
+__attribute__((naked)) void HardFault_Handler(void)
 {
     __asm volatile("movs r0, #4\n"
                    "mov  r1, lr\n"
@@ -145,44 +152,29 @@ HardFault_Handler(void) /* NOLINT(readability-identifier-naming) */
                    "ldr  r2, =_estack\n"
                    "msr  msp, r2\n"
                    "4:\n"
-                   "b    at32l021_hardfault_save\n");
+                   "b    cortex_m_hardfault_save\n");
 }
 
 #ifndef KEEL_USE_FREERTOS
-/* Reason: fixed CMSIS interrupt vector names */
-void SVC_Handler(void) /* NOLINT(readability-identifier-naming) */
+void SVC_Handler(void)
 {
 }
 
-void PendSV_Handler(void) /* NOLINT(readability-identifier-naming) */
+void PendSV_Handler(void)
 {
 }
 #endif
 
-void at32l021_save_fatal_fault(keel_err_t err, uint32_t lr)
-{
-    g_fault_rec.type = (uint32_t)BSP_FAULT_FATAL;
-    g_fault_rec.pc = 0u;
-    g_fault_rec.lr = lr;
-    g_fault_rec.psr = 0u;
-    g_fault_rec.sp = __get_MSP();
-    g_fault_rec.err = (int32_t)err;
-    fault_capture_scb_regs();
-    fault_finalize_and_flush();
-}
-
-bool at32l021_consume_last_fault(bsp_fault_info_t *out_info)
+bool bsp_last_fault(bsp_fault_info_t *out_info)
 {
     uint32_t expected_crc = 0u;
 
-    if ((g_fault_rec.magic != FAULT_MAGIC) ||
-        (g_fault_rec.magic_inv != ~FAULT_MAGIC))
+    if ((g_fault_rec.magic != FAULT_MAGIC) || (g_fault_rec.magic_inv != ~FAULT_MAGIC))
     {
         return false;
     }
 
-    expected_crc = fault_crc32((const uint8_t *)&g_fault_rec,
-                               offsetof(fault_record_t, crc32));
+    expected_crc = fault_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
     if (g_fault_rec.crc32 != expected_crc)
     {
         g_fault_rec.magic = 0u;
@@ -207,4 +199,25 @@ bool at32l021_consume_last_fault(bsp_fault_info_t *out_info)
     g_fault_rec.magic_inv = 0u;
     g_fault_rec.crc32 = 0u;
     return true;
+}
+
+CORE_NORETURN void bsp_fatal(keel_err_t err)
+{
+    uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+
+    __disable_irq();
+    bsp_fault_emergency_hook();
+    g_fault_rec.type = (uint32_t)BSP_FAULT_FATAL;
+    g_fault_rec.pc = 0u;
+    g_fault_rec.lr = caller_lr;
+    g_fault_rec.psr = 0u;
+    g_fault_rec.sp = __get_MSP();
+    g_fault_rec.err = (int32_t)err;
+    fault_capture_scb_regs();
+    fault_finalize_and_flush();
+    NVIC_SystemReset();
+    for (;;)
+    {
+        __WFI();
+    }
 }
