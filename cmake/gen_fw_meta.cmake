@@ -58,6 +58,20 @@ else()
     set(FW_BUILD_TYPE "${BUILD_TYPE}")
 endif()
 
+if(NOT TARGET_NAME OR "${TARGET_NAME}" STREQUAL "")
+    set(FW_TARGET_NAME "app")
+else()
+    set(FW_TARGET_NAME "${TARGET_NAME}")
+endif()
+
+if(NOT DEFINED FW_ID OR "${FW_ID}" STREQUAL "")
+    set(FW_ID 0)
+endif()
+
+if(NOT DEFINED IMAGE_ORIGIN OR "${IMAGE_ORIGIN}" STREQUAL "")
+    set(IMAGE_ORIGIN 0)
+endif()
+
 if(NOT VER_MAJOR)
     set(VER_MAJOR 0)
 endif()
@@ -79,15 +93,18 @@ file(WRITE "${OUT_DIR}/fw_meta_gen.h.tmp"
 "#ifndef FW_META_GEN_H
 #define FW_META_GEN_H
 
-#define FW_META_BOARD      \"${BOARD}\"
-#define FW_META_BOARD_REV  \"${BOARD_REV}\"
-#define FW_META_VER_MAJOR  ${VER_MAJOR}u
-#define FW_META_VER_MINOR  ${VER_MINOR}u
-#define FW_META_VER_PATCH  ${VER_PATCH}u
-#define FW_META_GIT_HASH   \"${FW_GIT_HASH}\"
-#define FW_META_GIT_DIRTY  ${FW_GIT_DIRTY}u
-#define FW_META_BUILD_TYPE \"${FW_BUILD_TYPE}\"
-#define FW_META_BUILD_TIME \"${FW_BUILD_TIME}\"
+#define FW_META_TARGET       \"${FW_TARGET_NAME}\"
+#define FW_META_FW_ID        ${FW_ID}u
+#define FW_META_IMAGE_ORIGIN ${IMAGE_ORIGIN}u
+#define FW_META_BOARD        \"${BOARD}\"
+#define FW_META_BOARD_REV    \"${BOARD_REV}\"
+#define FW_META_VER_MAJOR    ${VER_MAJOR}u
+#define FW_META_VER_MINOR    ${VER_MINOR}u
+#define FW_META_VER_PATCH    ${VER_PATCH}u
+#define FW_META_GIT_HASH     \"${FW_GIT_HASH}\"
+#define FW_META_GIT_DIRTY    ${FW_GIT_DIRTY}u
+#define FW_META_BUILD_TYPE   \"${FW_BUILD_TYPE}\"
+#define FW_META_BUILD_TIME   \"${FW_BUILD_TIME}\"
 
 #endif /* FW_META_GEN_H */
 ")

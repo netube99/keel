@@ -3,6 +3,26 @@
 
 #define CLOCK_POLL_TIMEOUT 0x10000u
 
+/* Reason: linker script symbol and GNU ld --wrap=SystemInit entry points */
+/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
+extern uint32_t _isr_vector_start[];
+extern void __real_SystemInit(void);
+CORE_USED void __wrap_SystemInit(void);
+
+/*
+ * Read-only vendor system_at32l021.c hardcodes SCB->VTOR = FLASH_BASE | 0x0.
+ * Wrapping SystemInit restores VTOR to the active image's linked vector table
+ * immediately after vendor early init, keeping third_party/ strictly read-only.
+ */
+CORE_USED void __wrap_SystemInit(void)
+{
+    __real_SystemInit();
+    SCB->VTOR = (uint32_t)(uintptr_t)&_isr_vector_start[0];
+    __DSB();
+    __ISB();
+}
+/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
+
 static keel_err_t wait_crm_flag(uint32_t flag, uint32_t max_polls)
 {
     uint32_t count = max_polls;
@@ -77,6 +97,30 @@ keel_err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
         *out_src = src;
     }
     return KEEL_OK;
+}
+
+void at32l021_port_clock_deinit_hick(void)
+{
+    uint32_t count = CLOCK_POLL_TIMEOUT;
+
+    if (crm_sysclk_switch_status_get() == CRM_SCLK_HICK)
+    {
+        return;
+    }
+
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_HICK, TRUE);
+    (void)wait_crm_flag(CRM_HICK_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
+
+    crm_sysclk_switch(CRM_SCLK_HICK);
+    while ((crm_sysclk_switch_status_get() != CRM_SCLK_HICK) && (count > 0u))
+    {
+        count--;
+    }
+
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL, FALSE);
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
+    flash_psr_set(FLASH_WAIT_CYCLE_0);
+    system_core_clock_update();
 }
 
 uint32_t bsp_cpu_clock_hz(void)
