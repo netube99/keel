@@ -1,6 +1,8 @@
 #include "mcu_port.h"
 #include "core/osal_port.h"
 
+#define UART_EMERGENCY_POLL_LIMIT 50000u
+
 static void config_uart_pin(gpio_type *port, uint16_t pin, gpio_pins_source_type pin_source,
                             gpio_mux_sel_type mux, crm_periph_clock_type gpio_clk,
                             gpio_pull_type pull)
@@ -48,6 +50,26 @@ keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg, uint32_t baudrate)
     return KEEL_OK;
 }
 
+void at32l021_uart_deinit(const at32l021_uart_cfg_t *cfg)
+{
+    uint32_t polls = UART_EMERGENCY_POLL_LIMIT;
+
+    if ((cfg == NULL) || (cfg->usart == NULL))
+    {
+        return;
+    }
+
+    while ((usart_flag_get(cfg->usart, USART_TDC_FLAG) == RESET) && (polls > 0u))
+    {
+        polls--;
+    }
+
+    usart_enable(cfg->usart, FALSE);
+    usart_transmitter_enable(cfg->usart, FALSE);
+    usart_receiver_enable(cfg->usart, FALSE);
+    crm_periph_clock_enable(cfg->usart_clk, FALSE);
+}
+
 static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag, uint32_t start,
                                   uint32_t timeout_ms)
 {
@@ -93,8 +115,6 @@ keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg, const uint8_t *da
 
     return wait_usart_flag(cfg->usart, USART_TDC_FLAG, start, timeout_ms);
 }
-
-#define UART_EMERGENCY_POLL_LIMIT 50000u
 
 void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg, const uint8_t *data, size_t len)
 {

@@ -20,6 +20,7 @@ if(NOT TARGET keel_arch_flags)
         -Wl,--fatal-warnings
         -Wl,--print-memory-usage
         -Wl,--build-id=sha1
+        -Wl,--wrap=SystemInit
     )
     target_link_libraries(keel_arch_flags INTERFACE keel_repro_flags)
 endif()
@@ -68,6 +69,7 @@ include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
 add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
     ${CMAKE_CURRENT_LIST_DIR}/uart.c
+    ${CMAKE_CURRENT_LIST_DIR}/backup_token.c
     ${AT32L021_CMSIS_DIR}/device_support/startup/gcc/startup_at32l021.s
 )
 

@@ -1,17 +1,17 @@
-/* Linker script for AT32L021C8T7 (64KB Flash, 9KB SRAM) with fixed .fw_info and bottom-of-RAM stack */
+/* Linker script for AT32L021C8T7 (64KB Flash, 9KB SRAM)
+ * Uses generated keel_memory_regions.ld (SSOT from memory_map.cmake) for unified
+ * single-firmware (standalone) and multi-firmware (boot/app) builds.
+ */
 
 ENTRY(Reset_Handler)
 
-_Min_Stack_Size = 0x800;
-
-MEMORY
-{
-  FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 64K
-  RAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 9K
-}
+INCLUDE keel_memory_regions.ld
 
 _sram_start = ORIGIN(RAM);
 _sram_end   = ORIGIN(RAM) + LENGTH(RAM);
+
+ASSERT((ORIGIN(FLASH) & (_keel_vtor_align - 1)) == 0,
+       "FLASH ORIGIN violates VTOR alignment requirement");
 
 PHDRS
 {
@@ -24,12 +24,17 @@ SECTIONS
   .isr_vector :
   {
     . = ALIGN(4);
+    _isr_vector_start = .;
     KEEP(*(.isr_vector))
     . = ALIGN(4);
+    _isr_vector_end = .;
   } >FLASH :text
 
-  /* Fixed firmware metadata section right after vector table */
-  .fw_info :
+  ASSERT((_isr_vector_end - _isr_vector_start) <= _keel_fw_info_offset,
+         ".isr_vector exceeds fixed _keel_fw_info_offset")
+
+  /* Fixed-offset firmware metadata section so Boot can inspect slots deterministically */
+  .fw_info (ORIGIN(FLASH) + _keel_fw_info_offset) :
   {
     . = ALIGN(4);
     KEEP(*(.fw_info))
@@ -137,6 +142,27 @@ SECTIONS
     PROVIDE(end = .);
     PROVIDE(_end = .);
   } >RAM
+
+  /* Fixed top-of-SRAM retained slots (invariant across boot and app stack sizes) */
+  .ram_handoff (NOLOAD) :
+  {
+    . = ALIGN(4);
+    _sram_handoff = .;
+    KEEP(*(.ram_handoff))
+    KEEP(*(.ram_handoff*))
+    . = ALIGN(4);
+    _eram_handoff = .;
+  } >RAM_HANDOFF
+
+  .ram_fault (NOLOAD) :
+  {
+    . = ALIGN(4);
+    _sram_fault = .;
+    KEEP(*(.ram_fault))
+    KEEP(*(.ram_fault*))
+    . = ALIGN(4);
+    _eram_fault = .;
+  } >RAM_FAULT
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }

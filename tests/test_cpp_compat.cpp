@@ -1,6 +1,8 @@
-#include "app/app.h"
 #include "bsp/bsp.h"
+#include "bsp/bsp_boot.h"
 #include "core/assert.h"
+#include "core/boot_handoff.h"
+#include "core/entry.h"
 #include "core/err.h"
 #include "core/fw_info.h"
 #include "core/log.h"
@@ -40,7 +42,16 @@ int main()
         return 4;
     }
 
+    boot_handoff_t handoff{};
+    boot_handoff_init(&handoff);
+    boot_handoff_seal(&handoff);
+    if (!boot_handoff_validate_raw(reinterpret_cast<const uint8_t *>(&handoff), sizeof(handoff),
+                                   nullptr))
+    {
+        return 5;
+    }
+
     CORE_IGNORE_RESULT(ringbuf_init(&rb, storage, sizeof(storage)));
 
-    return (std::memcmp(payload, out, sizeof(payload)) == 0) ? 0 : 5;
+    return (std::memcmp(payload, out, sizeof(payload)) == 0) ? 0 : 6;
 }

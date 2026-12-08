@@ -1,12 +1,11 @@
-#include "app/app.h"
-#include "app/app_common.h"
 #include "bsp/bsp.h"
-
+#include "core/entry.h"
 #include "core/err.h"
 #include "core/log.h"
 #include "core/osal.h"
 #include "drivers/led.h"
 #include "middleware/kv.h"
+#include "targets/app/app_common.h"
 
 #define APP_HEARTBEAT_PERIOD_MS 500u
 #define APP_KV_CAPACITY 4u
@@ -15,7 +14,7 @@
 static kv_store_t g_kv;
 static kv_slot_t g_kv_slots[APP_KV_CAPACITY];
 
-int app_run(uint32_t max_cycles)
+int keel_target_run(uint32_t max_cycles)
 {
     keel_err_t err = KEEL_OK;
     uint32_t cycle = 0u;

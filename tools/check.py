@@ -16,10 +16,10 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
-SELF_DIRS = ("app", "middleware", "core", "drivers", "bsp", "tests")
-ARCH_ISOLATED_DIRS = ("app", "middleware", "core", "drivers")
+SELF_DIRS = ("targets", "middleware", "core", "drivers", "bsp", "tests")
+ARCH_ISOLATED_DIRS = ("targets", "middleware", "core", "drivers")
 TIDY_DIRS = (
-    "app",
+    "targets",
     "middleware",
     "core",
     "drivers",
@@ -92,15 +92,69 @@ FREERTOS_NATIVE_HEADERS = {
 
 
 @dataclasses.dataclass(frozen=True)
+class TargetPolicy:
+    use_drivers: bool = True
+    use_middleware: bool = True
+    allow_freertos: bool = True
+
+
+@dataclasses.dataclass(frozen=True)
 class PresetInfo:
     name: str
     binary_dir: Path
     board: str
     board_rev: str
+    target: str
     osal_backend: str
     diag_backend: str
     sanitizer: str
     toolchain_file: Path | None
+
+
+def _default_target_name() -> str:
+    targets_root = ROOT_DIR / "targets"
+    if targets_root.exists():
+        found = sorted(
+            p.name
+            for p in targets_root.iterdir()
+            if p.is_dir() and (p / "target.cmake").exists()
+        )
+        if len(found) == 1:
+            return found[0]
+        if "app" in found:
+            return "app"
+        if found:
+            return found[0]
+    return "app"
+
+
+def _parse_target_policy(target_name: str) -> TargetPolicy:
+    cmake_path = ROOT_DIR / "targets" / target_name / "target.cmake"
+    if not cmake_path.exists():
+        return TargetPolicy()
+    text = cmake_path.read_text(encoding="utf-8", errors="replace")
+
+    use_drivers = True
+    m = re.search(r"set\(\s*KEEL_TARGET_USE_DRIVERS\s+([^\s\)]+)", text)
+    if m and m.group(1).strip('"\'').upper() in ("OFF", "0", "FALSE"):
+        use_drivers = False
+
+    use_middleware = True
+    m = re.search(r"set\(\s*KEEL_TARGET_USE_MIDDLEWARE\s+([^\s\)]+)", text)
+    if m and m.group(1).strip('"\'').upper() in ("OFF", "0", "FALSE"):
+        use_middleware = False
+
+    allow_freertos = True
+    m = re.search(r"set\(\s*KEEL_TARGET_ALLOWED_OSAL\s+([^\)]+)\)", text)
+    if m:
+        tokens = [t.strip('"\'') for t in m.group(1).split()]
+        allow_freertos = "freertos" in tokens
+
+    return TargetPolicy(
+        use_drivers=use_drivers,
+        use_middleware=use_middleware,
+        allow_freertos=allow_freertos,
+    )
 
 
 def _expand_preset_vars(value: str, preset_name: str) -> str:
@@ -162,12 +216,14 @@ def discover_presets() -> list[PresetInfo]:
         binary_dir = Path(_expand_preset_vars(raw_bin, name))
         cache = entry.get("cacheVariables", {})
         raw_tc = cache.get("CMAKE_TOOLCHAIN_FILE")
+        target_name = str(cache.get("KEEL_TARGET", "")).strip() or _default_target_name()
         result.append(
             PresetInfo(
                 name=name,
                 binary_dir=binary_dir,
                 board=str(cache.get("BOARD", "host_sim")),
                 board_rev=str(cache.get("BOARD_REV", "1_0")),
+                target=target_name,
                 osal_backend=str(cache.get("KEEL_OSAL_BACKEND", "baremetal")),
                 diag_backend=str(cache.get("KEEL_DIAG_BACKEND", "uart")),
                 sanitizer=str(cache.get("KEEL_SANITIZER", "none")),
@@ -192,6 +248,8 @@ def _required_toolchain_program(tc_path: Path) -> str | None:
 
 
 def preset_skip_reason(preset: PresetInfo) -> str | None:
+    if not (ROOT_DIR / "targets" / preset.target / "target.cmake").exists():
+        return f"target '{preset.target}' not present"
     if not (ROOT_DIR / "bsp" / "boards" / preset.board / "board.cmake").exists():
         return f"board '{preset.board}' not present"
     if preset.osal_backend == "freertos":
@@ -202,7 +260,7 @@ def preset_skip_reason(preset: PresetInfo) -> str | None:
     if preset.diag_backend in ("rtt", "both"):
         if not (ROOT_DIR / "third_party" / "segger_rtt" / "RTT" / "SEGGER_RTT.c").exists():
             return "third_party/segger_rtt not initialized"
-    if preset.board == "at_start_l021":
+    if preset.board == "demo_at_start_l021":
         if not (
             ROOT_DIR / "third_party" / "at32l021_sdk" / "libraries" / "drivers" / "src" / "at32l021_crm.c"
         ).exists():
@@ -307,6 +365,7 @@ def _is_include_allowed(
     inc_norm: str,
     delim: str,
     has_freertos: bool,
+    target_policies: dict[str, TargetPolicy] | None = None,
 ) -> bool:
     if inc_norm.startswith("../") or inc_norm.startswith("/"):
         return False
@@ -333,19 +392,39 @@ def _is_include_allowed(
             inc_norm.startswith(("core/", "drivers/"))
             or BSP_DOMAIN_HEADER_RE.match(inc_norm) is not None
         )
-    if top_layer == "app":
-        if inc_norm.startswith(("core/", "drivers/", "middleware/", "app/")):
+    if top_layer == "targets":
+        parts = rel_posix.split("/")
+        if len(parts) < 3:
+            return False
+        tname = parts[1]
+        policy = (
+            target_policies.get(tname, TargetPolicy())
+            if target_policies is not None
+            else TargetPolicy()
+        )
+        if inc_norm.startswith("core/") or inc_norm.startswith(f"targets/{tname}/"):
             return True
         if BSP_DOMAIN_HEADER_RE.match(inc_norm) is not None:
             return True
-        return has_freertos and inc_norm in FREERTOS_NATIVE_HEADERS
+        if inc_norm.startswith("drivers/"):
+            return policy.use_drivers
+        if inc_norm.startswith("middleware/"):
+            return policy.use_middleware
+        return has_freertos and policy.allow_freertos and inc_norm in FREERTOS_NATIVE_HEADERS
     return False
 
 
 def check_arch_boundaries() -> int:
-    """Strict source-level whitelist DAG check across isolated layers & bsp/mcu."""
+    """Strict source-level whitelist DAG check across isolated layers, targets, and bsp."""
     violations: list[str] = []
     has_freertos = (ROOT_DIR / "bsp" / "rtos" / "freertos").exists()
+    target_policies: dict[str, TargetPolicy] = {}
+    targets_root = ROOT_DIR / "targets"
+    if targets_root.exists():
+        for entry in sorted(targets_root.iterdir()):
+            if entry.is_dir():
+                target_policies[entry.name] = _parse_target_policy(entry.name)
+
     files = iter_self_files(ARCH_ISOLATED_DIRS, C_EXTENSIONS)
 
     for path in files:
@@ -357,7 +436,7 @@ def check_arch_boundaries() -> int:
             delim, raw_inc = match.group(1), match.group(2)
             inc_norm = posixpath.normpath(raw_inc)
             if not _is_include_allowed(
-                top_layer, rel_posix, inc_norm, delim, has_freertos
+                top_layer, rel_posix, inc_norm, delim, has_freertos, target_policies
             ):
                 violations.append(
                     f"{rel}: include '{raw_inc}' not permitted by {top_layer}/ whitelist"
@@ -377,7 +456,7 @@ def check_arch_boundaries() -> int:
             delim, raw_inc = match.group(1), match.group(2)
             inc_norm = posixpath.normpath(raw_inc)
             if not _is_include_allowed(
-                "bsp_contract", rel_posix, inc_norm, delim, has_freertos
+                "bsp_contract", rel_posix, inc_norm, delim, has_freertos, target_policies
             ):
                 violations.append(
                     f"{rel}: include '{raw_inc}' not permitted in hardware-free bsp/bsp*.h contract"
@@ -393,6 +472,21 @@ def check_arch_boundaries() -> int:
                 violations.append(
                     f"{rel}: bsp/mcu/ must not depend on board header '{match.group(2)}'"
                 )
+            if inc_norm.startswith("targets/"):
+                violations.append(
+                    f"{rel}: bsp/mcu/ must not depend on target header '{match.group(2)}'"
+                )
+
+    board_files = iter_self_files(("bsp/boards",), C_EXTENSIONS)
+    for path in board_files:
+        rel = path.relative_to(ROOT_DIR)
+        clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for match in INCLUDE_RE.finditer(clean_text):
+            inc_norm = posixpath.normpath(match.group(2))
+            if inc_norm.startswith("targets/"):
+                violations.append(
+                    f"{rel}: bsp/boards/ must not depend on target header '{match.group(2)}' (use core/entry.h)"
+                )
 
     if violations:
         print("[arch-boundary] FAILED:", file=sys.stderr)
@@ -400,7 +494,7 @@ def check_arch_boundaries() -> int:
             print(f"  {v}", file=sys.stderr)
         return 1
 
-    total_checked = len(files) + len(bsp_contract_files) + len(mcu_files)
+    total_checked = len(files) + len(bsp_contract_files) + len(mcu_files) + len(board_files)
     print(f"[arch-boundary] OK ({total_checked} files checked)")
     return 0
 
@@ -552,14 +646,19 @@ def run_lint(build_dir: Path | None, werror: bool, strict: bool = False) -> int:
             and not scanned_32bit_core
         )
         prefixes = (
-            ("bsp/", "app/", "middleware/", "core/", "drivers/")
+            ("bsp/", "targets/", "middleware/", "core/", "drivers/")
             if scan_core_32
-            else ("bsp/", "app/", "middleware/")
+            else ("bsp/", "targets/", "middleware/", "tests/")
+        )
+        exclude_pfx = (
+            ("bsp/mcu/host/", "bsp/boards/host_sim/")
+            if cross_compiler is not None
+            else ()
         )
         extra_files = c_files_from_compile_db(
             preset_cc_db,
             include_prefixes=prefixes,
-            exclude_prefixes=("bsp/mcu/host/", "bsp/boards/host_sim/"),
+            exclude_prefixes=exclude_pfx,
         )
         if scan_core_32:
             batch = extra_files
@@ -690,7 +789,7 @@ def run_ci(strict: bool = False) -> int:
 
         if preset.board == "host_sim":
             cycles = "--cycles=3" if preset.osal_backend == "freertos" else "--cycles=2"
-            host_bin = preset.binary_dir / f"host_sim_rev{preset.board_rev}"
+            host_bin = preset.binary_dir / f"host_sim_rev{preset.board_rev}_{preset.target}"
             for cmd in (
                 [str(host_bin), cycles],
                 [

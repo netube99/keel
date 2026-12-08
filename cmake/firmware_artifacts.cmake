@@ -1,7 +1,7 @@
 # Standardizes embedded output artifacts (.elf, .bin, .hex, .map, size report).
 
 function(keel_configure_firmware_artifacts TARGET_NAME)
-    set(BASE_NAME "${BOARD}_rev${BOARD_REV}")
+    set(BASE_NAME "${BOARD}_rev${BOARD_REV}_${KEEL_TARGET}")
 
     set_target_properties(${TARGET_NAME} PROPERTIES
         OUTPUT_NAME "${BASE_NAME}"

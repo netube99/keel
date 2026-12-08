@@ -1,91 +1,112 @@
-# keel — MCU Software Development Framework
+# keel — Embedded MCU Software Development & Engineering Management System
 
-A restrained, vendor- and OS-decoupled C17 firmware architecture with 5-layer flat unidirectional layering (`app/` → `middleware/` → `drivers/` → `core/` + orthogonal `bsp/`, no global `hal/` layer — reusable drivers use self-contained `*_ops_t` dependency inversion) and dual-target, dual-OSAL verification:
+`keel` is an end-to-end **software engineering and multi-firmware development management system** for 32-bit MCUs. Like a ship's keel, it provides the structural backbone that governs how embedded software is organized, built, verified, and evolved across the full lifespan of real mass-produced hardware—from a single standalone firmware to multi-firmware (`boot` + `app1` + `app2`), multi-board, and multi-revision product lines.
 
-- `host_sim`: Native host simulation target (baremetal OSAL, architecture decoupling gate)
-- `host_sim_freertos`: Native host simulation running **FreeRTOS-Kernel V11.3.3 LTS** (POSIX port)
-- `host_sim_asan`: Native host simulation with **AddressSanitizer + UndefinedBehaviorSanitizer**
-- `at_start_l021`: Artery **AT-START-L021 V1.0** (`AT32L021C8T7`, Cortex-M0+ @ 80 MHz, baremetal)
-- `at_start_l021_freertos`: Artery **AT-START-L021 V1.0** running **FreeRTOS-Kernel V11.3.3 LTS** (ARM_CM0 port, static allocation only)
-- `at_start_l021_rtt`: Artery **AT-START-L021 V1.0** with dual diagnostic output (`KEEL_DIAG_BACKEND=both`: UART + SEGGER RTT)
+Its guiding philosophy is **restraint, practicality, and discipline**: enforce reliability through compiler, linker, and build-system physics rather than heavy frameworks, global HAL wrappers, or vendor IDE lock-in.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for layering invariants, 4-stage boot sequence, and evolution rules, and [docs/CODING_STYLE.md](docs/CODING_STYLE.md) for the BARR-C:2018 coding standard and static check gates.
+## What `keel` Manages
+
+1. **Unified Multi-Firmware & Multi-Hardware Organization**
+   - Organizes shared software assets (core primitives, passive device drivers, portable middleware, read-only third-party SDKs/RTOS) alongside isolated firmware units under `targets/`.
+   - Scales seamlessly from a single standalone application to multi-firmware products without copy-pasting repositories or rewriting project structure.
+   - Manages multiple MCU families, boards, and PCB revisions cleanly inside one codebase with zero vendor GUI code-generator backdoors.
+
+2. **Long-Term Production Lifecycle & Cross-Version Compatibility**
+   - Decouples the lifecycles of field-frozen bootloaders and rapidly iterating applications: each firmware unit owns an independent version, identity record, dependency whitelist, and build domain.
+   - Connects bootloaders and applications strictly through a tiny, append-only binary contract (fixed-offset CRC, compiler-computed structure sizing, code-derived capability flags) and invariant top-of-SRAM / backup-register retention—ensuring old factory bootloaders and new OTA applications stay compatible over years of deployment.
+
+3. **Hardware-Fact & Lifecycle Separation (Modular BSP)**
+   - Declares physical hardware facts (pinouts and Flash/RAM partition layouts) once as a single source of truth, eliminating duplicated linker scripts and address drift.
+   - Separates physical board capabilities from per-firmware peripheral assembly and startup policy—preventing application interrupts from leaking into the bootloader and naturally supporting non-linear hardware modes such as low-power Standby fast-wakeup, crash-record preservation across resets, soft-reset app switching, and automatic rollback.
+
+4. **Host-First Verification & Automated Quality Governance**
+   - Runs business logic, baremetal/FreeRTOS concurrency, binary ABI compatibility (frozen golden-byte vectors), and bootloader wakeup/rollback state machines natively on the host with ASan/UBSan before touching hardware.
+   - Enforces BARR-C:2018 formatting, `clang-tidy`, strict `-Werror`, per-function stack budgets, zero dynamic heap, and machine-checked horizontal/vertical dependency boundaries on every commit—keeping the codebase safe against architectural erosion for both human teams and AI collaborators.
+
+For detailed architectural invariants and coding rules, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/CODING_STYLE.md](docs/CODING_STYLE.md).
+
+## Built-in Presets
+
+- **Host Simulation & CI Guardrails**:
+  - `host_sim` / `host_sim_freertos` / `host_sim_asan`: Native host app builds covering baremetal, FreeRTOS LTS (POSIX), unit/ABI tests, and ASan + UBSan.
+  - `host_sim_boot`: Native host bootloader build covering retention, Standby fast-wakeup, fault preservation, and rollback tests.
+- **Reference Hardware Demos (`demo_` prefixed to stay separate from product code)**:
+  - `demo_at_start_l021`: Single-firmware baremetal demo on Artery AT-START-L021 (Cortex-M0+).
+  - `demo_at_start_l021_boot`: Minimal baremetal bootloader demo (isolated from RTOS, middleware, and app peripherals).
+  - `demo_at_start_l021_app`: Full-feature slotted app demo combining FreeRTOS LTS, dual UART + SEGGER RTT diagnostics, and automatic vector-table relocation.
 
 ## Prerequisites
 
 - `cmake` (>= 3.21), `ninja`, `python3`
-- Host compiler (`gcc` / `clang`) for `host_sim` / `host_sim_freertos`
-- `arm-none-eabi-gcc` for `at_start_l021` / `at_start_l021_freertos`
-- `clang-format` & `clang-tidy` for static checks (`tools/check.py`)
-- `pyocd` with `third_party/packs/ArteryTek.AT32L021_DFP.2.0.9.pack` for CMSIS-DAP flashing
+- Host **C17** compiler (`gcc` / `clang`) for host simulation
+- `arm-none-eabi-gcc` (**C17**) for ARM Cortex-M demos
+- `clang-format` & `clang-tidy` for static checks
+- `pyocd` for CMSIS-DAP flashing
 
 ## Clone with Submodules
 
-Third-party dependencies (`third_party/freertos_kernel`, `third_party/segger_rtt`, and the opt-in `third_party/at32l021_sdk`) are managed as read-only Git submodules. `third_party/at32l021_sdk` is marked `update = none` in `.gitmodules` so it is **not** downloaded unless you explicitly opt in to build the AT-START-L021 demo:
+Third-party dependencies are managed as read-only Git submodules. The reference MCU SDK is opt-in (`update = none`) so default clones stay fast and clean:
 
 ```bash
-# Default clone (fetches FreeRTOS + SEGGER RTT; skips AT32L021 demo SDK automatically)
+# Default clone (fetches FreeRTOS LTS + SEGGER RTT; skips the optional demo MCU SDK)
 git clone --recursive <repo-url>
 
-# Opt in ONLY when compiling the AT-START-L021 reference demo:
+# Opt in only when building the AT-START-L021 hardware demo:
 git submodule update --init --checkout third_party/at32l021_sdk
 ```
 
-## Build & Run
+## Build, Run & Verify
 
-### 1. Host Simulation (`host_sim` & `host_sim_freertos`)
+### 1. Host Simulation & Tests
 ```bash
-# Baremetal host simulation + unit tests
-cmake --preset host_sim
-cmake --build --preset host_sim
-./build/host_sim_1_0/host_sim_rev1_0 --cycles=3
-ctest --test-dir build/host_sim_1_0 --output-on-failure
+# Baremetal app + unit & ABI compatibility tests
+cmake --preset host_sim && cmake --build --preset host_sim
+./build/host_sim/host_sim_rev1_0_app --cycles=3
+ctest --test-dir build/host_sim --output-on-failure
 
-# FreeRTOS LTS multi-task host simulation + concurrency unit tests
-cmake --preset host_sim_freertos
-cmake --build --preset host_sim_freertos
-./build/host_sim_freertos_1_0/host_sim_rev1_0 --cycles=3
-ctest --test-dir build/host_sim_freertos_1_0 --output-on-failure
+# FreeRTOS LTS multi-task simulation + concurrency tests
+cmake --preset host_sim_freertos && cmake --build --preset host_sim_freertos
+./build/host_sim_freertos/host_sim_rev1_0_app --cycles=3
+ctest --test-dir build/host_sim_freertos --output-on-failure
+
+# Bootloader lifecycle simulation (Standby fast-wakeup, fault preservation, rollback)
+cmake --preset host_sim_boot && cmake --build --preset host_sim_boot
+./build/host_sim_boot/host_sim_rev1_0_boot --cycles=1
+ctest --test-dir build/host_sim_boot --output-on-failure
 ```
 
-### 2. AT-START-L021 V1.0 (`at_start_l021` & `at_start_l021_freertos`)
+### 2. Reference Hardware Demo (`demo_at_start_l021`)
 ```bash
-# Baremetal firmware
-cmake --preset at_start_l021
-cmake --build --preset at_start_l021
+# Single-firmware standalone baremetal
+cmake --preset demo_at_start_l021 && cmake --build --preset demo_at_start_l021
 
-# FreeRTOS LTS firmware (zero dynamic heap, static allocation only)
-cmake --preset at_start_l021_freertos
-cmake --build --preset at_start_l021_freertos
-```
-Outputs are generated under `build/<preset>_1_0/` as `at_start_l021_rev1_0_<git_hash>.{elf,bin,hex,map}`.
-
-You can also override `BOARD`, `BOARD_REV`, `KEEL_OSAL_BACKEND`, and `KEEL_DIAG_BACKEND` (`uart`, `rtt`, or `both`) directly:
-```bash
-cmake -B build/custom -G Ninja -DBOARD=at_start_l021 -DBOARD_REV=1_0 \
-      -DKEEL_OSAL_BACKEND=freertos -DKEEL_DIAG_BACKEND=rtt \
-      -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi-gcc.cmake -DCMAKE_BUILD_TYPE=MinSizeRel
-cmake --build build/custom
+# Multi-firmware: Bootloader + Full-featured Slotted App (FreeRTOS + UART/RTT)
+cmake --preset demo_at_start_l021_boot && cmake --build --preset demo_at_start_l021_boot
+cmake --preset demo_at_start_l021_app  && cmake --build --preset demo_at_start_l021_app
 ```
 
-### 3. Flash (`AT-START-L021 V1.0`)
+### 3. Flash
 ```bash
-cmake --build --preset at_start_l021 --target flash
-# Optional probe UID / SWD clock / extra pyOCD flags:
-# cmake -B build/at_start_l021_1_0 -DPYOCD_PROBE_UID=<uid> -DPYOCD_FREQ=250k -DPYOCD_EXTRA_ARGS="-M halt -e sector"
+cmake --build --preset demo_at_start_l021 --target flash
+# Multi-firmware slot targets automatically use sector erase so flashing app never wipes boot:
+cmake --build --preset demo_at_start_l021_boot --target flash
+cmake --build --preset demo_at_start_l021_app  --target flash
 ```
 
-### 4. Coding Standard & Full CI Gates (BARR-C:2018)
+### 4. Automated Quality Gates (BARR-C:2018)
 ```bash
-# Format check + layered DAG boundary check + clang-tidy (all targets)
+# Format check + dependency boundary check + clang-tidy across all presets
 python3 tools/check.py all
 
-# Full local CI gate (format, lint, -Werror builds for all presets, ctest)
+# Full local CI (format, lint, -Werror builds for all presets, host runs, ctest)
 python3 tools/check.py ci
 
-# Top-N per-function stack usage report from GCC .su files
+# Per-function stack usage report from GCC .su files
 python3 tools/check.py stack
 ```
 
-### 5. Starting a Product Project
-Keep `bsp/boards/at_start_l021/` and `bsp/mcu/at32l021/` as non-compiled reference implementations, and detach the demo from product builds by removing `at_start_l021*` from `CMakePresets.json` (see [AGENTS.md](AGENTS.md)).
+## Starting a Product Project
+
+- **Detach the hardware demo**: Remove `demo_at_start_l021*` entries from `CMakePresets.json` (keeping the `demo_*` board/MCU directories as non-compiled reference implementations; see [AGENTS.md](AGENTS.md)).
+- **Single-firmware product**: Delete `targets/boot/` and remove the multi-firmware presets from `CMakePresets.json`; the remaining target automatically builds as a standalone full-Flash firmware.
+- **Multi-firmware product**: Add new firmware units under `targets/`, declare their Flash slots in your board's `memory_map.cmake`, and add a short preset entry in `CMakePresets.json`.

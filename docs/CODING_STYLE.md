@@ -6,7 +6,7 @@ This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced vi
 
 ### Modules & Headers
 - Every `.h` file must use `#ifndef <MODULE>_<FILE>_H` / `#define <MODULE>_<FILE>_H` / `#endif /* <MODULE>_<FILE>_H */` include guards.
-- `#include` order is preserved (`SortIncludes: Never`); hardware-isolated layers (`app/`, `middleware/`, `core/`, `drivers/`) must never include vendor SDK or concrete `bsp/mcu/` / `bsp/boards/` / `bsp/rtos/` headers (and Zone A layers `core/`, `drivers/`, portable `middleware/` must never include RTOS headers).
+- `#include` order is preserved (`SortIncludes: Never`); hardware-isolated layers (`targets/`, `middleware/`, `core/`, `drivers/`) must never include vendor SDK or concrete `bsp/mcu/` / `bsp/boards/` / `bsp/rtos/` headers (and Zone A layers `core/`, `drivers/`, portable `middleware/` must never include RTOS headers).
 - Public headers must include `extern "C"` guards for C++ compatibility.
 
 ### Data Types & Bitwise Operations
