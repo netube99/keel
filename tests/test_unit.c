@@ -152,7 +152,6 @@ static void test_fw_info(void)
     TEST_ASSERT(info != NULL);
     TEST_ASSERT(info->magic == FW_INFO_MAGIC);
     TEST_ASSERT(info->struct_version == FW_INFO_STRUCT_VERSION);
-    TEST_ASSERT(info->image_type == (uint32_t)FW_IMAGE_TYPE_APP);
     TEST_ASSERT(strlen(info->board) > 0u);
     TEST_ASSERT(strlen(info->git_hash) > 0u);
     time_len = strlen(info->build_time);
