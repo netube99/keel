@@ -24,13 +24,13 @@ Read this checklist whenever adding or modifying a real MCU (`bsp/mcu/<mcu>/`), 
 - **SEGGER RTT diagnostic sink**: Use `keel_board_setup_diag()` (which includes `bsp/mcu/common/segger_rtt.cmake`) and wire `bsp_rtt_init()` / `bsp_rtt_log_sink` in Stage 2 (`KEEL_DIAG_BACKEND=rtt|both`). Override defaults (buffer sizes, `SEGGER_RTT_PRIO_BITS`, `SEGGER_RTT_LOGICAL_MAX_PRIO`) via an optional `bsp/boards/<board>/cfg/rtt/segger_rtt_board_cfg.h` — do not edit `third_party/segger_rtt/`.
 
 ## 2. New Board (`bsp/boards/<board>/`)
-- **`board.cmake` checklist (Inverted Multi-Image Topology)**:
+- **`board.cmake` checklist (Target-Scoped Board Assembly)**:
   - Use helpers from `cmake/keel_board_helpers.cmake`: `keel_board_setup_rev("1_0")`, `keel_board_setup_rtos("<PORT>")`, and `keel_board_setup_diag()`.
   - Set `KEEL_MCU_PART` and include `bsp/mcu/<mcu>/mcu.cmake` + `bsp/mcu/common/newlib_noheap.cmake`.
   - For FreeRTOS targets beyond built-in ports (`ARM_CM0`, `ARM_CM3`, `ARM_CM4F`, `ARM_CM7`, `ARM_CM33_NTZ`, `RISC_V`, `POSIX`), set `KEEL_FREERTOS_PORT_SRCS` and `KEEL_FREERTOS_PORT_INC` before calling `keel_board_setup_rtos()`.
-  - **Never** call `add_executable(firmware ...)` inside `board.cmake`. Instead, export `keel_board` as an `OBJECT` library (guarantees board ISR overrides and weak hooks such as `bsp_fault_emergency_hook()` bind cleanly), set `BOARD_MAIN_SRC`, and provide `keel_board_configure_executable(<target> [IMAGE_NAME ...] [LINKER_SCRIPT ...])` so one board can build multiple images (e.g., Bootloader + App).
+  - **Never** call `add_executable(firmware ...)` inside `board.cmake`. Instead, export `keel_board` as an `OBJECT` library (guarantees board ISR overrides and weak hooks such as `bsp_fault_emergency_hook()` bind cleanly), set `BOARD_MAIN_SRC`, and provide `keel_board_configure_executable(<target>)` so the top-level `CMakeLists.txt` owns the executable and layer link order.
   - Place third-party config headers strictly in isolated `cfg/` subdirectories (`cfg/sdk/`, `cfg/freertos/`, `cfg/rtt/`) — never expose `${BOARD_DIR}` as `PUBLIC`.
-  - Call `keel_configure_firmware_artifacts(${TARGET_NAME} IMAGE_NAME ...)` to emit tagged `.elf/.bin/.hex/.map` artifacts and memory footprint reports.
+  - Call `keel_configure_firmware_artifacts(${TARGET_NAME})` to emit tagged `.elf/.bin/.hex/.map` artifacts and memory footprint reports.
   - Add matching presets in `CMakePresets.json` so `tools/check.py ci` auto-discovers and verifies them.
 - **Stage 1–3 & `host_sim` parity**:
   - Stage 1 order: latch and clear reset-reason flags -> clock init -> watchdog enable -> 1 ms timebase init.

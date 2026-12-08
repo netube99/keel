@@ -3,8 +3,8 @@
 #include "core/types.h"
 #include "fw_meta_gen.h"
 
-CORE_STATIC_ASSERT(sizeof(fw_info_t) == 132u,
-                   "fw_info_t size must remain 132 bytes with zero padding");
+CORE_STATIC_ASSERT(sizeof(fw_info_t) == 128u,
+                   "fw_info_t size must remain 128 bytes with zero padding");
 
 #if defined(__APPLE__)
 #define FW_INFO_ATTR CORE_USED CORE_SECTION("__DATA,fw_info")
@@ -15,7 +15,6 @@ CORE_STATIC_ASSERT(sizeof(fw_info_t) == 132u,
 static const fw_info_t g_fw_info FW_INFO_ATTR = {
     .magic = FW_INFO_MAGIC,
     .struct_version = FW_INFO_STRUCT_VERSION,
-    .image_type = FW_META_IMAGE_TYPE,
     .ver_major = FW_META_VER_MAJOR,
     .ver_minor = FW_META_VER_MINOR,
     .ver_patch = FW_META_VER_PATCH,

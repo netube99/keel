@@ -68,14 +68,6 @@ if(NOT VER_PATCH)
     set(VER_PATCH 0)
 endif()
 
-if(IMAGE_ROLE STREQUAL "boot")
-    set(FW_IMAGE_TYPE_VAL "2u")
-elseif(IMAGE_ROLE STREQUAL "recovery")
-    set(FW_IMAGE_TYPE_VAL "3u")
-else()
-    set(FW_IMAGE_TYPE_VAL "1u")
-endif()
-
 set(FW_GIT_TAG "${FW_GIT_HASH}")
 if(FW_GIT_DIRTY EQUAL 1)
     set(FW_GIT_TAG "${FW_GIT_TAG}-dirty")
@@ -89,7 +81,6 @@ file(WRITE "${OUT_DIR}/fw_meta_gen.h.tmp"
 
 #define FW_META_BOARD      \"${BOARD}\"
 #define FW_META_BOARD_REV  \"${BOARD_REV}\"
-#define FW_META_IMAGE_TYPE ${FW_IMAGE_TYPE_VAL}
 #define FW_META_VER_MAJOR  ${VER_MAJOR}u
 #define FW_META_VER_MINOR  ${VER_MINOR}u
 #define FW_META_VER_PATCH  ${VER_PATCH}u

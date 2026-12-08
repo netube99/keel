@@ -9,25 +9,17 @@ extern "C"
 #endif
 
 #define FW_INFO_MAGIC 0x4B45454Cu /* "KEEL" */
-#define FW_INFO_STRUCT_VERSION 2u
-
-typedef enum
-{
-    FW_IMAGE_TYPE_APP = 1u,
-    FW_IMAGE_TYPE_BOOT = 2u,
-    FW_IMAGE_TYPE_RECOVERY = 3u,
-} fw_image_type_t;
+#define FW_INFO_STRUCT_VERSION 3u
 
 /**
  * @brief Build-time read-only firmware metadata linked into the .fw_info section.
  *
- * Explicitly 4-byte aligned with zero implicit padding (132 bytes).
+ * Explicitly 4-byte aligned with zero implicit padding (128 bytes).
  */
 typedef struct
 {
     uint32_t magic;
     uint32_t struct_version;
-    uint32_t image_type;
     uint16_t ver_major;
     uint16_t ver_minor;
     uint16_t ver_patch;

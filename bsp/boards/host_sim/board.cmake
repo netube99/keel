@@ -26,15 +26,8 @@ target_link_libraries(keel_board
 )
 
 function(keel_board_configure_executable TARGET_NAME)
-    cmake_parse_arguments(ARG "" "IMAGE_NAME;LINKER_SCRIPT;LOAD_ADDR" "" ${ARGN})
-    if(NOT ARG_IMAGE_NAME OR ARG_IMAGE_NAME STREQUAL "app")
-        set(OUT_NAME "host_sim_rev${BOARD_REV}")
-    else()
-        set(OUT_NAME "host_sim_rev${BOARD_REV}_${ARG_IMAGE_NAME}")
-    endif()
-
     set_target_properties(${TARGET_NAME} PROPERTIES
-        OUTPUT_NAME "${OUT_NAME}"
+        OUTPUT_NAME "host_sim_rev${BOARD_REV}"
     )
 
     target_include_directories(${TARGET_NAME}

@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.21)
 
 set(BOARD "host_sim" CACHE STRING "Target board name under bsp/boards/")
 set(BOARD_REV "" CACHE STRING "Target PCB revision (e.g. 1_0)")
-set(KEEL_IMAGE "app" CACHE STRING "Target firmware image role: app, boot, or recovery")
 set(KEEL_OSAL_BACKEND "baremetal" CACHE STRING "OSAL backend: baremetal or freertos")
 set(KEEL_DIAG_BACKEND "uart" CACHE STRING "Embedded diagnostic log backend: uart, rtt, or both")
 set(KEEL_SANITIZER "none" CACHE STRING "Host sanitizer mode: none or asan")
@@ -19,12 +18,6 @@ if(NOT KEEL_DIAG_BACKEND STREQUAL "uart"
    AND NOT KEEL_DIAG_BACKEND STREQUAL "rtt"
    AND NOT KEEL_DIAG_BACKEND STREQUAL "both")
     message(FATAL_ERROR "Unsupported KEEL_DIAG_BACKEND='${KEEL_DIAG_BACKEND}'. Expected 'uart', 'rtt', or 'both'.")
-endif()
-
-if(NOT KEEL_IMAGE STREQUAL "app"
-   AND NOT KEEL_IMAGE STREQUAL "boot"
-   AND NOT KEEL_IMAGE STREQUAL "recovery")
-    message(FATAL_ERROR "Unsupported KEEL_IMAGE='${KEEL_IMAGE}'. Expected 'app', 'boot', or 'recovery'.")
 endif()
 
 project(keel VERSION 0.2.0 LANGUAGES C ASM)
@@ -139,8 +132,7 @@ if(KEEL_OSAL_BACKEND STREQUAL "freertos" AND TARGET freertos_kernel)
     )
 endif()
 
-# Primary firmware image (multi-image projects can declare additional executables
-# such as bootloader/recovery and call keel_board_configure_executable() on each)
+# Firmware executable
 add_executable(firmware
     ${BOARD_MAIN_SRC}
 )
@@ -151,7 +143,7 @@ target_link_libraries(firmware
         keel_drivers
         keel_core
 )
-keel_board_configure_executable(firmware IMAGE_NAME "${KEEL_IMAGE}")
+keel_board_configure_executable(firmware)
 
 if(BOARD STREQUAL "host_sim")
     enable_testing()
