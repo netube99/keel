@@ -16,6 +16,18 @@ KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, image_origin) == 12u,
                    "keel_fw_info_t.image_origin offset drifted");
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, target) == KEEL_FW_INFO_MIN_SIZE,
                    "keel_fw_info_t.target offset drifted");
+KEEL_STATIC_ASSERT(sizeof(FW_META_TARGET) <= sizeof(((keel_fw_info_t *)0)->target),
+                   "FW_META_TARGET must leave room for NUL terminator");
+KEEL_STATIC_ASSERT(sizeof(FW_META_BOARD) <= sizeof(((keel_fw_info_t *)0)->board),
+                   "FW_META_BOARD must leave room for NUL terminator");
+KEEL_STATIC_ASSERT(sizeof(FW_META_BOARD_REV) <= sizeof(((keel_fw_info_t *)0)->board_rev),
+                   "FW_META_BOARD_REV must leave room for NUL terminator");
+KEEL_STATIC_ASSERT(sizeof(FW_META_GIT_HASH) <= sizeof(((keel_fw_info_t *)0)->git_hash),
+                   "FW_META_GIT_HASH must leave room for NUL terminator");
+KEEL_STATIC_ASSERT(sizeof(FW_META_BUILD_TYPE) <= sizeof(((keel_fw_info_t *)0)->build_type),
+                   "FW_META_BUILD_TYPE must leave room for NUL terminator");
+KEEL_STATIC_ASSERT(sizeof(FW_META_BUILD_TIME) <= sizeof(((keel_fw_info_t *)0)->build_time),
+                   "FW_META_BUILD_TIME must leave room for NUL terminator");
 
 #if defined(__APPLE__)
 #define KEEL_FW_INFO_ATTR KEEL_USED KEEL_SECTION("__DATA,fw_info")

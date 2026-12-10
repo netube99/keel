@@ -114,6 +114,18 @@ uint32_t keel_bsp_cpu_clock_hz(void);
 #error "Unknown FreeRTOS port"
 #endif
 
+#if (configUSE_TIMERS == 1)
+#ifndef configTIMER_TASK_PRIORITY
+#define configTIMER_TASK_PRIORITY               2
+#endif
+#ifndef configTIMER_QUEUE_LENGTH
+#define configTIMER_QUEUE_LENGTH                8
+#endif
+#ifndef configTIMER_TASK_STACK_DEPTH
+#define configTIMER_TASK_STACK_DEPTH            configMINIMAL_STACK_SIZE
+#endif
+#endif
+
 #define configASSERT(x)                         KEEL_ASSERT((x) != 0)
 /* clang-format on */
 

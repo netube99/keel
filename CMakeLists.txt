@@ -237,10 +237,13 @@ if(KEEL_TARGET_USE_DRIVERS)
         add_library(keel_drivers INTERFACE)
         target_link_libraries(keel_drivers INTERFACE keel_core)
     endif()
+    if(TARGET keel_board)
+        target_link_libraries(keel_board PUBLIC keel_drivers)
+    endif()
 endif()
 
-# Assemble keel_middleware strictly from target-declared KEEL_TARGET_MIDDLEWARE (plus optional
-# product-owned middleware/sources.cmake when building non-demo product targets).
+# Assemble keel_middleware (Zone A) and optional keel_middleware_rtos (Zone B) strictly from
+# target-declared KEEL_TARGET_MIDDLEWARE (plus optional product middleware/sources.cmake).
 set(KEEL_MIDDLEWARE_SRCS "")
 if(KEEL_TARGET_USE_MIDDLEWARE)
     if(NOT KEEL_TARGET MATCHES "^demo_" AND EXISTS "${CMAKE_SOURCE_DIR}/middleware/sources.cmake")
@@ -249,8 +252,24 @@ if(KEEL_TARGET_USE_MIDDLEWARE)
     _keel_resolve_layer_srcs(_target_mw_srcs "middleware" ${KEEL_TARGET_MIDDLEWARE})
     list(APPEND KEEL_MIDDLEWARE_SRCS ${_target_mw_srcs})
     list(REMOVE_DUPLICATES KEEL_MIDDLEWARE_SRCS)
-    if(KEEL_MIDDLEWARE_SRCS)
-        add_library(keel_middleware STATIC ${KEEL_MIDDLEWARE_SRCS})
+
+    set(KEEL_MIDDLEWARE_PORTABLE_SRCS "")
+    set(KEEL_MIDDLEWARE_RTOS_SRCS "")
+    foreach(_mw_src IN LISTS KEEL_MIDDLEWARE_SRCS)
+        if(IS_ABSOLUTE "${_mw_src}")
+            file(RELATIVE_PATH _mw_rel "${CMAKE_SOURCE_DIR}" "${_mw_src}")
+        else()
+            set(_mw_rel "${_mw_src}")
+        endif()
+        if(_mw_rel MATCHES "^middleware/rtos/")
+            list(APPEND KEEL_MIDDLEWARE_RTOS_SRCS "${_mw_src}")
+        else()
+            list(APPEND KEEL_MIDDLEWARE_PORTABLE_SRCS "${_mw_src}")
+        endif()
+    endforeach()
+
+    if(KEEL_MIDDLEWARE_PORTABLE_SRCS)
+        add_library(keel_middleware STATIC ${KEEL_MIDDLEWARE_PORTABLE_SRCS})
         target_link_libraries(keel_middleware
             PUBLIC
                 keel_core
@@ -266,6 +285,28 @@ if(KEEL_TARGET_USE_MIDDLEWARE)
         target_link_libraries(keel_middleware INTERFACE keel_core)
         if(TARGET keel_drivers)
             target_link_libraries(keel_middleware INTERFACE keel_drivers)
+        endif()
+    endif()
+
+    if(KEEL_MIDDLEWARE_RTOS_SRCS)
+        if(NOT KEEL_OSAL_BACKEND STREQUAL "freertos" OR NOT TARGET freertos_kernel)
+            message(FATAL_ERROR
+                "middleware/rtos/ sources require KEEL_OSAL_BACKEND='freertos' "
+                "(got '${KEEL_OSAL_BACKEND}'): ${KEEL_MIDDLEWARE_RTOS_SRCS}"
+            )
+        endif()
+        add_library(keel_middleware_rtos STATIC ${KEEL_MIDDLEWARE_RTOS_SRCS})
+        target_link_libraries(keel_middleware_rtos
+            PUBLIC
+                keel_core
+                keel_middleware
+            PRIVATE
+                freertos_kernel
+                keel_arch_flags
+                project_warnings
+        )
+        if(TARGET keel_drivers)
+            target_link_libraries(keel_middleware_rtos PUBLIC keel_drivers)
         endif()
     endif()
 endif()
@@ -286,6 +327,9 @@ if(KEEL_TARGET_USE_DRIVERS AND TARGET keel_drivers)
 endif()
 if(KEEL_TARGET_USE_MIDDLEWARE AND TARGET keel_middleware)
     target_link_libraries(keel_target PUBLIC keel_middleware)
+endif()
+if(KEEL_TARGET_USE_MIDDLEWARE AND TARGET keel_middleware_rtos)
+    target_link_libraries(keel_target PUBLIC keel_middleware_rtos)
 endif()
 if(KEEL_OSAL_BACKEND STREQUAL "freertos" AND TARGET freertos_kernel)
     target_link_libraries(keel_target PRIVATE freertos_kernel)
@@ -323,6 +367,7 @@ foreach(_keel_fw_lib
     keel_core
     keel_drivers
     keel_middleware
+    keel_middleware_rtos
     keel_target
     keel_mcu
     keel_board

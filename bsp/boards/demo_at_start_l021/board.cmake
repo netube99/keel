@@ -47,9 +47,6 @@ target_link_libraries(keel_board
         ${BOARD_DIAG_LIBS}
         ${BOARD_RTOS_LIBS}
 )
-if(KEEL_TARGET_USE_DRIVERS AND TARGET keel_drivers)
-    target_link_libraries(keel_board PUBLIC keel_drivers)
-endif()
 
 function(keel_board_configure_executable TARGET_NAME)
     target_include_directories(${TARGET_NAME}
