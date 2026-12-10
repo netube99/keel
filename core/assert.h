@@ -10,26 +10,26 @@ extern "C"
 #endif
 
 /**
- * @brief Callback invoked when @ref CORE_ASSERT fails.
+ * @brief Callback invoked when @ref KEEL_ASSERT fails.
  */
-typedef void (*core_assert_handler_t)(const char *file, uint32_t line, const char *expr);
+typedef void (*keel_assert_handler_t)(const char *file, uint32_t line, const char *expr);
 
 /**
- * @brief Register a custom handler for assertion failures (e.g. bsp_fatal).
+ * @brief Register a custom handler for assertion failures (e.g. keel_bsp_fatal).
  */
-void core_assert_set_handler(core_assert_handler_t handler);
+void keel_assert_set_handler(keel_assert_handler_t handler);
 
 /**
  * @brief Internal assertion failure entry point (do not call directly).
  */
-CORE_NORETURN void core_assert_fail(const char *file, uint32_t line, const char *expr);
+KEEL_NORETURN void keel_assert_fail(const char *file, uint32_t line, const char *expr);
 
-#define CORE_ASSERT(cond)                                          \
+#define KEEL_ASSERT(cond)                                          \
     do                                                             \
     {                                                              \
         if (!(cond))                                               \
         {                                                          \
-            core_assert_fail(__FILE__, (uint32_t)__LINE__, #cond); \
+            keel_assert_fail(__FILE__, (uint32_t)__LINE__, #cond); \
         }                                                          \
     } while (0)
 

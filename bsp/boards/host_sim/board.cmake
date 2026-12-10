@@ -6,19 +6,12 @@ keel_board_setup_rtos("POSIX")
 
 set(BOARD_MAIN_SRC "${BOARD_DIR}/main.c")
 
-set(BOARD_SRCS "${BOARD_DIR}/board_core.c")
-if(DEFINED KEEL_BOARD_MODULES)
-    foreach(_mod IN LISTS KEEL_BOARD_MODULES)
-        if(_mod STREQUAL "diag")
-            list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_diag.c")
-        elseif(_mod STREQUAL "led")
-            list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_led.c")
-        elseif(_mod STREQUAL "stage_default")
-            list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_stage_default.c")
-        else()
-            message(FATAL_ERROR "Unknown KEEL_BOARD_MODULES entry '${_mod}' for board '${BOARD}'")
-        endif()
-    endforeach()
+keel_board_compose_sources(BOARD_SRCS
+    CORE "${BOARD_DIR}/board_core.c"
+    MODULES diag demo_led
+)
+if(NOT KEEL_ACTIVE_SLOT STREQUAL "standalone")
+    list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_boot.c")
 endif()
 
 add_library(keel_board OBJECT
@@ -40,7 +33,7 @@ target_link_libraries(keel_board
         project_warnings
         ${BOARD_RTOS_LIBS}
 )
-if(KEEL_TARGET_USE_DRIVERS)
+if(KEEL_TARGET_USE_DRIVERS AND TARGET keel_drivers)
     target_link_libraries(keel_board PUBLIC keel_drivers)
 endif()
 

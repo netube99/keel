@@ -4,11 +4,15 @@
 # fixed top-of-SRAM fault/handoff sizes, and optional Flash slots via keel_mem_define_slot().
 # Calling keel_memory_map_resolve() validates overlap/bounds/alignment at configure time and
 # emits generated/keel_memory_regions.ld + generated/keel_memory_map.h (PRIVATE to keel_board).
+#
+# SLOT_ID uniquely identifies each physical EXEC slot (defaults to FW_ID if omitted).
+# FW_ID identifies the logical firmware role and MAY repeat across multiple EXEC slots to
+# support homogenous A/B dual-slot OTA alongside heterogenous multi-firmware layouts.
 
 set(KEEL_MEM_SLOTS "")
 
 function(keel_mem_define_slot SLOT_NAME)
-    cmake_parse_arguments(ARG "EXEC;DATA" "ORIGIN;SIZE;FW_ID" "" ${ARGN})
+    cmake_parse_arguments(ARG "EXEC;DATA" "ORIGIN;SIZE;SLOT_ID;FW_ID" "" ${ARGN})
     if(NOT DEFINED ARG_ORIGIN OR "${ARG_ORIGIN}" STREQUAL "")
         message(FATAL_ERROR "keel_mem_define_slot(${SLOT_NAME}) requires ORIGIN")
     endif()
@@ -24,8 +28,9 @@ function(keel_mem_define_slot SLOT_NAME)
     if("${SLOT_NAME}" STREQUAL "standalone")
         message(FATAL_ERROR "Slot name 'standalone' is reserved for full-Flash single-firmware mode")
     endif()
-    if(ARG_DATA AND DEFINED ARG_FW_ID AND NOT "${ARG_FW_ID}" STREQUAL "")
-        message(FATAL_ERROR "keel_mem_define_slot(${SLOT_NAME}): DATA slot must not declare FW_ID")
+    if(ARG_DATA AND ((DEFINED ARG_FW_ID AND NOT "${ARG_FW_ID}" STREQUAL "") OR
+                     (DEFINED ARG_SLOT_ID AND NOT "${ARG_SLOT_ID}" STREQUAL "")))
+        message(FATAL_ERROR "keel_mem_define_slot(${SLOT_NAME}): DATA slot must not declare SLOT_ID or FW_ID")
     endif()
 
     list(FIND KEEL_MEM_SLOTS "${SLOT_NAME}" _existing_idx)
@@ -47,11 +52,23 @@ function(keel_mem_define_slot SLOT_NAME)
         set(_fw_id "${_fw_id_num}")
     endif()
 
+    set(_slot_id "")
+    if(DEFINED ARG_SLOT_ID AND NOT "${ARG_SLOT_ID}" STREQUAL "")
+        math(EXPR _slot_id_num "${ARG_SLOT_ID}")
+        if(_slot_id_num LESS_EQUAL 0)
+            message(FATAL_ERROR "keel_mem_define_slot(${SLOT_NAME}): SLOT_ID must be > 0")
+        endif()
+        set(_slot_id "${_slot_id_num}")
+    elseif(ARG_EXEC AND NOT "${_fw_id}" STREQUAL "")
+        set(_slot_id "${_fw_id}")
+    endif()
+
     list(APPEND KEEL_MEM_SLOTS "${SLOT_NAME}")
     set(KEEL_MEM_SLOTS "${KEEL_MEM_SLOTS}" PARENT_SCOPE)
     set(KEEL_MEM_SLOT_${SLOT_NAME}_ORIGIN "${ARG_ORIGIN}" PARENT_SCOPE)
     set(KEEL_MEM_SLOT_${SLOT_NAME}_SIZE "${ARG_SIZE}" PARENT_SCOPE)
     set(KEEL_MEM_SLOT_${SLOT_NAME}_KIND "${_kind}" PARENT_SCOPE)
+    set(KEEL_MEM_SLOT_${SLOT_NAME}_SLOT_ID "${_slot_id}" PARENT_SCOPE)
     set(KEEL_MEM_SLOT_${SLOT_NAME}_FW_ID "${_fw_id}" PARENT_SCOPE)
 endfunction()
 
@@ -108,15 +125,15 @@ macro(keel_memory_map_resolve)
         message(FATAL_ERROR "${_mem_map_file}: KEEL_FAULT_RAM_SIZE must be >= 64 bytes")
     endif()
 
-    # Validate every declared Flash slot: bounds, page/VTOR alignment, unique FW_ID, and non-overlap.
+    # Validate every declared Flash slot: bounds, page/VTOR alignment, unique SLOT_ID, and non-overlap.
     set(_checked_slots "")
-    set(_checked_fw_ids "")
+    set(_checked_slot_ids "")
     foreach(_slot IN LISTS KEEL_MEM_SLOTS)
         math(EXPR _s_org "${KEEL_MEM_SLOT_${_slot}_ORIGIN}")
         math(EXPR _s_sz  "${KEEL_MEM_SLOT_${_slot}_SIZE}")
         math(EXPR _s_end "${_s_org} + ${_s_sz}")
         set(_s_kind "${KEEL_MEM_SLOT_${_slot}_KIND}")
-        set(_s_fw_id "${KEEL_MEM_SLOT_${_slot}_FW_ID}")
+        set(_s_slot_id "${KEEL_MEM_SLOT_${_slot}_SLOT_ID}")
 
         if(_s_sz LESS_EQUAL 0)
             message(FATAL_ERROR "Memory slot '${_slot}' size must be > 0")
@@ -136,12 +153,12 @@ macro(keel_memory_map_resolve)
             if(NOT _vtor_rem EQUAL 0)
                 message(FATAL_ERROR "Executable slot '${_slot}' origin violates KEEL_VTOR_ALIGN (${KEEL_VTOR_ALIGN})")
             endif()
-            if(NOT "${_s_fw_id}" STREQUAL "")
-                list(FIND _checked_fw_ids "${_s_fw_id}" _fw_dup_idx)
-                if(NOT _fw_dup_idx EQUAL -1)
-                    message(FATAL_ERROR "Duplicate FW_ID '${_s_fw_id}' declared on memory slot '${_slot}'")
+            if(NOT "${_s_slot_id}" STREQUAL "")
+                list(FIND _checked_slot_ids "${_s_slot_id}" _sid_dup_idx)
+                if(NOT _sid_dup_idx EQUAL -1)
+                    message(FATAL_ERROR "Duplicate SLOT_ID '${_s_slot_id}' declared on memory slot '${_slot}'")
                 endif()
-                list(APPEND _checked_fw_ids "${_s_fw_id}")
+                list(APPEND _checked_slot_ids "${_s_slot_id}")
             endif()
         endif()
 
@@ -167,6 +184,7 @@ macro(keel_memory_map_resolve)
 
     if(KEEL_ACTIVE_SLOT STREQUAL "standalone")
         set(_active_is_standalone 1)
+        set(_active_slot_id 0)
         set(_active_flash_origin ${_phys_flash_origin})
         set(_active_flash_size ${_phys_flash_size})
         set(_active_handoff_ram_size 0)
@@ -189,6 +207,11 @@ macro(keel_memory_map_resolve)
             )
         endif()
         set(_active_is_standalone 0)
+        if(NOT "${KEEL_MEM_SLOT_${KEEL_ACTIVE_SLOT}_SLOT_ID}" STREQUAL "")
+            set(_active_slot_id "${KEEL_MEM_SLOT_${KEEL_ACTIVE_SLOT}_SLOT_ID}")
+        else()
+            set(_active_slot_id 0)
+        endif()
         math(EXPR _active_flash_origin "${KEEL_MEM_SLOT_${KEEL_ACTIVE_SLOT}_ORIGIN}")
         math(EXPR _active_flash_size   "${KEEL_MEM_SLOT_${KEEL_ACTIVE_SLOT}_SIZE}")
         set(_active_handoff_ram_size ${_handoff_ram_cfg})
@@ -262,12 +285,19 @@ MEMORY
         math(EXPR _h_sz  "${KEEL_MEM_SLOT_${_slot}_SIZE}"   OUTPUT_FORMAT HEXADECIMAL)
         string(APPEND _slot_defines "#define KEEL_MEM_SLOT_${_slot_upper}_ORIGIN ${_h_org}u\n")
         string(APPEND _slot_defines "#define KEEL_MEM_SLOT_${_slot_upper}_SIZE   ${_h_sz}u\n")
+        set(_exp_fw_id "0")
         if(NOT "${KEEL_MEM_SLOT_${_slot}_FW_ID}" STREQUAL "")
-            string(APPEND _slot_defines "#define KEEL_MEM_SLOT_${_slot_upper}_FW_ID  ${KEEL_MEM_SLOT_${_slot}_FW_ID}u\n")
+            set(_exp_fw_id "${KEEL_MEM_SLOT_${_slot}_FW_ID}")
+            string(APPEND _slot_defines "#define KEEL_MEM_SLOT_${_slot_upper}_FW_ID  ${_exp_fw_id}u\n")
+        endif()
+        if(NOT "${KEEL_MEM_SLOT_${_slot}_SLOT_ID}" STREQUAL "")
+            set(_sid "${KEEL_MEM_SLOT_${_slot}_SLOT_ID}")
+            string(APPEND _slot_defines "#define KEEL_MEM_SLOT_${_slot_upper}_ID     ${_sid}u\n")
             string(APPEND _slot_lookup_cases
-                "        case ${KEEL_MEM_SLOT_${_slot}_FW_ID}u: \\\n"
+                "        case ${_sid}u: \\\n"
                 "            *(out_origin_ptr) = ${_h_org}u; \\\n"
                 "            *(out_size_ptr) = ${_h_sz}u; \\\n"
+                "            *(out_fw_id_ptr) = ${_exp_fw_id}u; \\\n"
                 "            *(out_found_ptr) = true; \\\n"
                 "            break; \\\n"
             )
@@ -283,6 +313,7 @@ MEMORY
 
 /* Auto-generated from bsp/boards/${BOARD}/memory_map.cmake (PRIVATE to keel_board) */
 #define KEEL_MEM_ACTIVE_SLOT_NAME     \"${KEEL_ACTIVE_SLOT}\"
+#define KEEL_MEM_ACTIVE_SLOT_ID       ${_active_slot_id}u
 #define KEEL_MEM_ACTIVE_IS_STANDALONE ${_active_is_standalone}u
 #define KEEL_MEM_PHYS_FLASH_ORIGIN    ${_hex_phys_flash_origin}u
 #define KEEL_MEM_PHYS_FLASH_SIZE      ${_hex_phys_flash_size}u
@@ -300,13 +331,14 @@ MEMORY
 #define KEEL_MEM_HANDOFF_RAM_SIZE     ${_hex_handoff_ram_size}u
 
 ${_slot_defines}
-#define KEEL_MEM_LOOKUP_EXEC_SLOT(fw_id_val, out_origin_ptr, out_size_ptr, out_found_ptr) \\
+#define KEEL_MEM_LOOKUP_EXEC_SLOT(slot_id_val, out_origin_ptr, out_size_ptr, out_fw_id_ptr, out_found_ptr) \\
     do \\
     { \\
         *(out_origin_ptr) = 0u; \\
         *(out_size_ptr) = 0u; \\
+        *(out_fw_id_ptr) = 0u; \\
         *(out_found_ptr) = false; \\
-        switch (fw_id_val) \\
+        switch (slot_id_val) \\
         { \\
 ${_slot_lookup_cases}        default: \\
             break; \\

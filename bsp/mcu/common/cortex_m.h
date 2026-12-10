@@ -2,7 +2,7 @@
 #define BSP_MCU_COMMON_CORTEX_M_H
 
 #include <stdint.h>
-#include "bsp/bsp.h"
+#include "bsp/keel_bsp.h"
 #include "core/err.h"
 #include "core/types.h"
 
@@ -12,9 +12,9 @@ extern "C"
 #endif
 
 /**
- * @brief Initialize the 1 kHz SysTick monotonic timebase backing osal_port_tick_ms().
+ * @brief Initialize the 1 kHz SysTick monotonic timebase backing keel_osal_port_tick_ms().
  */
-CORE_NODISCARD keel_err_t cortex_m_systick_init(void);
+KEEL_NODISCARD keel_err_t cortex_m_systick_init(void);
 
 /**
  * @brief Stop SysTick and clear any pending SysTick interrupt before Boot -> App jump.
@@ -27,7 +27,7 @@ void cortex_m_systick_deinit(void);
  * Masks IRQs, stops SysTick, clears NVIC ICER/ICPR (and MPU/Cache on CM3+), updates
  * SCB->VTOR, resets CONTROL to privileged MSP, and atomically switches MSP + branches.
  */
-CORE_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr);
+KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr);
 
 void SysTick_Handler(void);
 void NMI_Handler(void);

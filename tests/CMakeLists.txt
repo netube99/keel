@@ -1,38 +1,25 @@
 include(CheckLanguage)
 
-add_executable(keel_unit_tests
-    test_unit.c
+# Pure keel core infrastructure unit tests (zero demo_* or product dependencies)
+add_executable(keel_core_tests
+    test_keel_core.c
 )
 
-target_link_libraries(keel_unit_tests
+target_link_libraries(keel_core_tests
     PRIVATE
         project_warnings
         keel_arch_flags
         keel_mcu
         ${BOARD_RTOS_LIBS}
-        keel_middleware
-        keel_drivers
         keel_core
 )
 
-add_test(NAME unit_tests COMMAND keel_unit_tests)
+add_test(NAME keel_core_tests COMMAND keel_core_tests)
 
-# Target-specific host contract / lifecycle tests (optional per target)
+# Target-specific host contract / lifecycle / module tests (optional per target)
 if(EXISTS "${KEEL_TARGET_DIR}/tests.cmake")
     include("${KEEL_TARGET_DIR}/tests.cmake")
 endif()
-
-add_test(NAME host_sim_valid_cycles
-    COMMAND $<TARGET_FILE:firmware> --cycles=1
-)
-add_test(NAME host_sim_invalid_cycles
-    COMMAND $<TARGET_FILE:firmware> --cycles=abc
-)
-set_tests_properties(host_sim_invalid_cycles PROPERTIES WILL_FAIL TRUE)
-add_test(NAME host_sim_negative_cycles
-    COMMAND $<TARGET_FILE:firmware> --cycles=-1
-)
-set_tests_properties(host_sim_negative_cycles PROPERTIES WILL_FAIL TRUE)
 
 check_language(CXX)
 if(CMAKE_CXX_COMPILER)
@@ -51,8 +38,6 @@ if(CMAKE_CXX_COMPILER)
             keel_arch_flags
             keel_mcu
             ${BOARD_RTOS_LIBS}
-            keel_middleware
-            keel_drivers
             keel_core
     )
     add_test(NAME cpp17_header_compat COMMAND keel_cpp_compat_test)

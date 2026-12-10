@@ -10,7 +10,7 @@ static bool is_power_of_two(size_t val)
     return (val >= 2u) && ((val & (val - 1u)) == 0u);
 }
 
-keel_err_t ringbuf_init(ringbuf_t *rb, uint8_t *buf, size_t size)
+keel_err_t keel_ringbuf_init(keel_ringbuf_t *rb, uint8_t *buf, size_t size)
 {
     if ((rb == NULL) || (buf == NULL) || !is_power_of_two(size))
     {
@@ -24,7 +24,7 @@ keel_err_t ringbuf_init(ringbuf_t *rb, uint8_t *buf, size_t size)
     return KEEL_OK;
 }
 
-void ringbuf_clear(ringbuf_t *rb)
+void keel_ringbuf_clear(keel_ringbuf_t *rb)
 {
     if (rb != NULL)
     {
@@ -33,7 +33,7 @@ void ringbuf_clear(ringbuf_t *rb)
     }
 }
 
-size_t ringbuf_avail(const ringbuf_t *rb)
+size_t keel_ringbuf_avail(const keel_ringbuf_t *rb)
 {
     size_t cap = 0u;
     size_t tail = 0u;
@@ -52,17 +52,17 @@ size_t ringbuf_avail(const ringbuf_t *rb)
     return (avail > cap) ? cap : avail;
 }
 
-size_t ringbuf_free(const ringbuf_t *rb)
+size_t keel_ringbuf_free(const keel_ringbuf_t *rb)
 {
     if ((rb == NULL) || (rb->buf == NULL))
     {
         return 0u;
     }
 
-    return (rb->mask + 1u) - ringbuf_avail(rb);
+    return (rb->mask + 1u) - keel_ringbuf_avail(rb);
 }
 
-keel_err_t ringbuf_push(ringbuf_t *rb, uint8_t byte)
+keel_err_t keel_ringbuf_push(keel_ringbuf_t *rb, uint8_t byte)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -84,7 +84,7 @@ keel_err_t ringbuf_push(ringbuf_t *rb, uint8_t byte)
     return KEEL_OK;
 }
 
-keel_err_t ringbuf_pop(ringbuf_t *rb, uint8_t *out_byte)
+keel_err_t keel_ringbuf_pop(keel_ringbuf_t *rb, uint8_t *out_byte)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -106,7 +106,7 @@ keel_err_t ringbuf_pop(ringbuf_t *rb, uint8_t *out_byte)
     return KEEL_OK;
 }
 
-size_t ringbuf_write(ringbuf_t *rb, const uint8_t *data, size_t len)
+size_t keel_ringbuf_write(keel_ringbuf_t *rb, const uint8_t *data, size_t len)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -149,7 +149,7 @@ size_t ringbuf_write(ringbuf_t *rb, const uint8_t *data, size_t len)
     return to_write;
 }
 
-size_t ringbuf_read(ringbuf_t *rb, uint8_t *out_data, size_t len)
+size_t keel_ringbuf_read(keel_ringbuf_t *rb, uint8_t *out_data, size_t len)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -192,7 +192,7 @@ size_t ringbuf_read(ringbuf_t *rb, uint8_t *out_data, size_t len)
     return to_read;
 }
 
-size_t ringbuf_write_span(ringbuf_t *rb, uint8_t **out_ptr)
+size_t keel_ringbuf_write_span(keel_ringbuf_t *rb, uint8_t **out_ptr)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -222,7 +222,7 @@ size_t ringbuf_write_span(ringbuf_t *rb, uint8_t **out_ptr)
     return (free_bytes < contiguous) ? free_bytes : contiguous;
 }
 
-void ringbuf_write_commit(ringbuf_t *rb, size_t len)
+void keel_ringbuf_write_commit(keel_ringbuf_t *rb, size_t len)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -238,12 +238,12 @@ void ringbuf_write_commit(ringbuf_t *rb, size_t len)
     head = atomic_load_explicit(&rb->head, memory_order_relaxed);
     tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
     free_bytes = cap - (size_t)(head - tail);
-    CORE_ASSERT(len <= free_bytes);
+    KEEL_ASSERT(len <= free_bytes);
 
     atomic_store_explicit(&rb->head, head + len, memory_order_release);
 }
 
-size_t ringbuf_read_span(const ringbuf_t *rb, const uint8_t **out_ptr)
+size_t keel_ringbuf_read_span(const keel_ringbuf_t *rb, const uint8_t **out_ptr)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -273,7 +273,7 @@ size_t ringbuf_read_span(const ringbuf_t *rb, const uint8_t **out_ptr)
     return (avail < contiguous) ? avail : contiguous;
 }
 
-void ringbuf_read_consume(ringbuf_t *rb, size_t len)
+void keel_ringbuf_read_consume(keel_ringbuf_t *rb, size_t len)
 {
     size_t head = 0u;
     size_t tail = 0u;
@@ -287,7 +287,7 @@ void ringbuf_read_consume(ringbuf_t *rb, size_t len)
     tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
     head = atomic_load_explicit(&rb->head, memory_order_acquire);
     avail = (size_t)(head - tail);
-    CORE_ASSERT(len <= avail);
+    KEEL_ASSERT(len <= avail);
 
     atomic_store_explicit(&rb->tail, tail + len, memory_order_release);
 }

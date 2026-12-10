@@ -5,9 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "at32l021.h"
-#include "core/boot_handoff.h"
 #include "core/err.h"
 #include "core/types.h"
+
+typedef struct
+{
+    bool use_hext;
+    crm_pll_mult_type hext_pll_mult;
+    crm_pll_mult_type hick_div2_pll_mult;
+    flash_wait_cycle_type flash_wait_cycles;
+    pwc_ldo_output_voltage_type ldo_voltage;
+} at32l021_clock_cfg_t;
 
 typedef struct
 {
@@ -33,10 +41,13 @@ typedef enum
 } at32l021_clk_src_t;
 
 /**
- * @brief Configure AT32L021 system clock to 80 MHz (HEXT 8 MHz -> PLL x10, HICK/2 -> PLL x20 fallback).
+ * @brief Configure AT32L021 system clock using board-supplied crystal/PLL parameters.
+ *        Falls back to internal HICK/2 -> PLL if external crystal (HEXT) times out.
+ * @param cfg     Board clock tree parameters (crystal/PLL multiplier/wait states).
  * @param out_src Optional destination for the selected clock source.
  */
-CORE_NODISCARD keel_err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src);
+KEEL_NODISCARD keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg,
+                                                   at32l021_clk_src_t *out_src);
 
 /**
  * @brief Safely return AT32L021 system clock to default 8 MHz HICK before Boot -> App jump.
@@ -44,9 +55,14 @@ CORE_NODISCARD keel_err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out
 void at32l021_port_clock_deinit_hick(void);
 
 /**
+ * @brief Latch hardware reset/wakeup cause before clock reset clears CRM flags.
+ */
+void at32l021_port_reset_latch_early(void);
+
+/**
  * @brief Initialize an AT32L021 USART peripheral for polling diagnostic TX/RX.
  */
-CORE_NODISCARD keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg, uint32_t baudrate);
+KEEL_NODISCARD keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg, uint32_t baudrate);
 
 /**
  * @brief Flush pending TX bytes (bounded poll) and disable an AT32L021 USART before jump.
@@ -56,7 +72,7 @@ void at32l021_uart_deinit(const at32l021_uart_cfg_t *cfg);
 /**
  * @brief Synchronously transmit @p len bytes over an AT32L021 USART with timeout.
  */
-CORE_NODISCARD keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg, const uint8_t *data,
+KEEL_NODISCARD keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg, const uint8_t *data,
                                               size_t len, uint32_t timeout_ms);
 
 /**
@@ -64,20 +80,5 @@ CORE_NODISCARD keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg, co
  * @note  Safe when PRIMASK=1 (e.g., assert/panic paths).
  */
 void at32l021_uart_write_emergency(const at32l021_uart_cfg_t *cfg, const uint8_t *data, size_t len);
-
-/**
- * @brief Read and validate the Tier-1 backup token stored in ERTC->dt1..dt2 (survives Standby).
- */
-bool at32l021_backup_token_read(boot_token_t *out_tok);
-
-/**
- * @brief Write a Tier-1 backup token (raw + ~raw) to ERTC->dt1..dt2.
- */
-void at32l021_backup_token_write(const boot_token_t *tok);
-
-/**
- * @brief Clear the Tier-1 backup token in ERTC->dt1..dt2.
- */
-void at32l021_backup_token_clear(void);
 
 #endif /* BSP_MCU_DEMO_AT32L021_PORT_H */

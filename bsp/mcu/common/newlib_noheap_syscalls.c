@@ -1,4 +1,4 @@
-#include "bsp/bsp.h"
+#include "bsp/keel_bsp.h"
 #include "core/types.h"
 
 #include <errno.h>
@@ -19,19 +19,19 @@ int _write(int fd, char *ptr, int len);
 
 void _exit(int status)
 {
-    UNUSED(status);
-    bsp_fatal(KEEL_ERR_FAIL);
+    KEEL_UNUSED(status);
+    keel_bsp_fatal(KEEL_ERR_FAIL);
 }
 
 int _close(int fd)
 {
-    UNUSED(fd);
+    KEEL_UNUSED(fd);
     return -1;
 }
 
 int _fstat(int fd, struct stat *st)
 {
-    UNUSED(fd);
+    KEEL_UNUSED(fd);
     if (st != NULL)
     {
         st->st_mode = S_IFCHR;
@@ -46,44 +46,44 @@ int _getpid(void)
 
 int _isatty(int fd)
 {
-    UNUSED(fd);
+    KEEL_UNUSED(fd);
     return 1;
 }
 
 int _kill(int pid, int sig)
 {
-    UNUSED(pid);
-    UNUSED(sig);
+    KEEL_UNUSED(pid);
+    KEEL_UNUSED(sig);
     errno = EINVAL;
     return -1;
 }
 
 int _lseek(int fd, int ptr, int dir)
 {
-    UNUSED(fd);
-    UNUSED(ptr);
-    UNUSED(dir);
+    KEEL_UNUSED(fd);
+    KEEL_UNUSED(ptr);
+    KEEL_UNUSED(dir);
     return 0;
 }
 
 int _read(int fd, char *ptr, int len)
 {
-    UNUSED(fd);
-    UNUSED(ptr);
-    UNUSED(len);
+    KEEL_UNUSED(fd);
+    KEEL_UNUSED(ptr);
+    KEEL_UNUSED(len);
     return 0;
 }
 
 void *_sbrk(int incr)
 {
-    UNUSED(incr);
-    bsp_fatal(KEEL_ERR_NO_MEM);
+    KEEL_UNUSED(incr);
+    keel_bsp_fatal(KEEL_ERR_NO_MEM);
 }
 
 int _write(int fd, char *ptr, int len)
 {
-    UNUSED(fd);
-    UNUSED(ptr);
+    KEEL_UNUSED(fd);
+    KEEL_UNUSED(ptr);
     return len;
 }
 /* NOLINTEND(cert-dcl37-c,readability-identifier-naming,readability-non-const-parameter) */

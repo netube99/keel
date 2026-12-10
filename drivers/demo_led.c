@@ -1,16 +1,16 @@
-#include "drivers/led.h"
+#include "drivers/demo_led.h"
 #include <stddef.h>
 
-static bool drv_led_is_valid(const drv_led_t *led)
+static bool demo_led_is_valid(const demo_led_t *led)
 {
     return (led != NULL) && (led->ops != NULL) && (led->ops->write != NULL);
 }
 
-keel_err_t drv_led_init(drv_led_t *led)
+keel_err_t demo_led_init(demo_led_t *led)
 {
     keel_err_t err = KEEL_OK;
 
-    if (!drv_led_is_valid(led))
+    if (!demo_led_is_valid(led))
     {
         return KEEL_ERR_INVALID_ARG;
     }
@@ -24,15 +24,15 @@ keel_err_t drv_led_init(drv_led_t *led)
         }
     }
 
-    return drv_led_set(led, false);
+    return demo_led_set(led, false);
 }
 
-keel_err_t drv_led_set(drv_led_t *led, bool on)
+keel_err_t demo_led_set(demo_led_t *led, bool on)
 {
     bool level_high = false;
     keel_err_t err = KEEL_OK;
 
-    if (!drv_led_is_valid(led))
+    if (!demo_led_is_valid(led))
     {
         return KEEL_ERR_INVALID_ARG;
     }
@@ -47,11 +47,11 @@ keel_err_t drv_led_set(drv_led_t *led, bool on)
     return err;
 }
 
-keel_err_t drv_led_toggle(drv_led_t *led)
+keel_err_t demo_led_toggle(demo_led_t *led)
 {
     keel_err_t err = KEEL_OK;
 
-    if (!drv_led_is_valid(led))
+    if (!demo_led_is_valid(led))
     {
         return KEEL_ERR_INVALID_ARG;
     }
@@ -66,5 +66,5 @@ keel_err_t drv_led_toggle(drv_led_t *led)
         return err;
     }
 
-    return drv_led_set(led, !led->is_on);
+    return demo_led_set(led, !led->is_on);
 }
