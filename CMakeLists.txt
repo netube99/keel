@@ -121,6 +121,12 @@ if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "")
         message(FATAL_ERROR "Unsupported KEEL_TARGET_LOG_LEVEL='${KEEL_TARGET_LOG_LEVEL}'. Expected NONE, ERROR, WARN, INFO, or DEBUG.")
     endif()
 endif()
+if(KEEL_TARGET_LOG_LEVEL STREQUAL "NONE" AND "diag" IN_LIST KEEL_BOARD_MODULES)
+    message(FATAL_ERROR
+        "Target '${KEEL_TARGET}' sets KEEL_TARGET_LOG_LEVEL='NONE' while enabling 'diag' in "
+        "KEEL_BOARD_MODULES. Remove 'diag' from KEEL_BOARD_MODULES when compiling out logging."
+    )
+endif()
 
 set(BOARD_CMAKE "${CMAKE_SOURCE_DIR}/bsp/boards/${BOARD}/board.cmake")
 if(NOT EXISTS "${BOARD_CMAKE}")
@@ -157,12 +163,6 @@ endfunction()
 add_library(keel_target_policy INTERFACE)
 if(NOT "${_keel_log_compile_level}" STREQUAL "")
     target_compile_definitions(keel_target_policy INTERFACE KEEL_LOG_COMPILE_LEVEL=${_keel_log_compile_level})
-endif()
-if(NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL ""
-   AND CMAKE_C_COMPILER_ID STREQUAL "GNU"
-   AND KEEL_SANITIZER STREQUAL "none"
-   AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-    target_compile_options(keel_target_policy INTERFACE "-Wstack-usage=${KEEL_TARGET_STACK_LIMIT}")
 endif()
 
 # Board resolves memory map, defines keel_arch_flags, keel_mcu, keel_board (composed from
@@ -361,8 +361,7 @@ if(TARGET keel_boot_weak)
     target_link_libraries(firmware PRIVATE keel_boot_weak)
 endif()
 
-# Apply target policy (KEEL_LOG_COMPILE_LEVEL & -Wstack-usage) uniformly after project_warnings
-# so tighter per-target stack limits override the default warning flag across all firmware code.
+# Apply target policy (KEEL_LOG_COMPILE_LEVEL) uniformly across all self-owned firmware libraries.
 foreach(_keel_fw_lib
     keel_core
     keel_drivers
