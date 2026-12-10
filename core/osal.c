@@ -55,7 +55,10 @@ void osal_delay_until(uint32_t *last_wake_ms, uint32_t period_ms)
 
     if (elapsed < period_ms)
     {
-        osal_port_delay_ms(period_ms - elapsed);
+        while ((uint32_t)(osal_port_tick_ms() - *last_wake_ms) < period_ms)
+        {
+            osal_port_idle();
+        }
         *last_wake_ms += period_ms;
     }
     else

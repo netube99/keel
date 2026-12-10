@@ -151,6 +151,13 @@ uint32_t boot_token_encode(const boot_token_t *tok);
  */
 bool boot_token_decode(uint32_t raw, uint32_t raw_inv, boot_token_t *out_tok);
 
+/**
+ * @brief Map a normalized BOOT_RESET_* bitmask to a concise static string.
+ * @param cause    Normalized reset cause flags.
+ * @param fallback Returned when no known bit is set (defaults to "UNKNOWN" if NULL).
+ */
+const char *boot_reset_cause_str(uint32_t cause, const char *fallback);
+
 #ifdef __cplusplus
 }
 #endif

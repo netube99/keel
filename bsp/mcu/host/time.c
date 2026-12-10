@@ -25,6 +25,16 @@ void host_time_advance_ms(uint32_t delta_ms)
     g_fake_ms += delta_ms;
 }
 
+void host_time_idle_step(void)
+{
+    if (g_fake_mode)
+    {
+        g_fake_ms++;
+        return;
+    }
+    osal_port_delay_ms(1u);
+}
+
 keel_err_t host_time_init(void)
 {
     if (clock_gettime(CLOCK_MONOTONIC, &g_start_ts) != 0)

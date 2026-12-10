@@ -145,35 +145,7 @@ const char *bsp_clock_desc(void)
 const char *bsp_reset_reason(void)
 {
     latch_reset_once();
-    if ((g_reset_cause & BOOT_RESET_STANDBY) != 0u)
-    {
-        return "STANDBY";
-    }
-    if ((g_reset_cause & BOOT_RESET_WDT) != 0u)
-    {
-        return "WDT";
-    }
-    if ((g_reset_cause & BOOT_RESET_WWDT) != 0u)
-    {
-        return "WWDT";
-    }
-    if ((g_reset_cause & BOOT_RESET_SW) != 0u)
-    {
-        return "SW";
-    }
-    if ((g_reset_cause & BOOT_RESET_POR) != 0u)
-    {
-        return "POR";
-    }
-    if ((g_reset_cause & BOOT_RESET_PIN) != 0u)
-    {
-        return "NRST";
-    }
-    if ((g_reset_cause & BOOT_RESET_LOW_PWR) != 0u)
-    {
-        return "LOW_PWR";
-    }
-    return "UNKNOWN";
+    return boot_reset_cause_str(g_reset_cause, "UNKNOWN");
 }
 
 keel_err_t bsp_watchdog_init(uint32_t timeout_ms)
@@ -185,15 +157,18 @@ keel_err_t bsp_watchdog_init(uint32_t timeout_ms)
         return KEEL_OK;
     }
 
-    /* ~40 kHz LICK / 64 = 625 ticks/s */
-    reload = (timeout_ms * 625u) / 1000u;
-    if (reload < 1u)
-    {
-        reload = 1u;
-    }
-    if (reload > 4095u)
+    /* ~40 kHz LICK / 64 = 625 ticks/s; clamp to 12-bit max reload (4095 -> 6552 ms) */
+    if (timeout_ms >= 6552u)
     {
         reload = 4095u;
+    }
+    else
+    {
+        reload = (timeout_ms * 625u) / 1000u;
+        if (reload < 1u)
+        {
+            reload = 1u;
+        }
     }
 
     wdt_register_write_enable(TRUE);
@@ -275,19 +250,10 @@ void bsp_boot_token_clear(void)
 
 static bool slot_bounds_for_fw_id(uint16_t fw_id, uint32_t *out_origin, uint32_t *out_size)
 {
-    if (fw_id == FW_ID_BOOT)
-    {
-        *out_origin = KEEL_MEM_SLOT_BOOT_ORIGIN;
-        *out_size = KEEL_MEM_SLOT_BOOT_SIZE;
-        return true;
-    }
-    if (fw_id == FW_ID_APP)
-    {
-        *out_origin = KEEL_MEM_SLOT_APP_ORIGIN;
-        *out_size = KEEL_MEM_SLOT_APP_SIZE;
-        return true;
-    }
-    return false;
+    bool found = false;
+
+    KEEL_MEM_LOOKUP_EXEC_SLOT(fw_id, out_origin, out_size, &found);
+    return found;
 }
 
 keel_err_t bsp_boot_slot_inspect(uint16_t fw_id, fw_info_t *out_info)
@@ -296,14 +262,15 @@ keel_err_t bsp_boot_slot_inspect(uint16_t fw_id, fw_info_t *out_info)
     uint32_t slot_size = 0u;
     uint32_t initial_sp = 0u;
     uint32_t reset_handler = 0u;
-    uint32_t ram_end = KEEL_MEM_PHYS_RAM_ORIGIN + KEEL_MEM_PHYS_RAM_SIZE;
+    uint32_t ram_end = KEEL_MEM_PHYS_RAM_ORIGIN + KEEL_MEM_USABLE_RAM_SIZE;
     fw_info_t info;
 
     if (!slot_bounds_for_fw_id(fw_id, &slot_origin, &slot_size))
     {
         return KEEL_ERR_NOT_FOUND;
     }
-    if ((slot_origin & (KEEL_MEM_VTOR_ALIGN - 1u)) != 0u)
+    if (((slot_origin & (KEEL_MEM_VTOR_ALIGN - 1u)) != 0u) ||
+        (slot_size <= KEEL_MEM_FW_INFO_OFFSET))
     {
         return KEEL_ERR_FAIL;
     }
@@ -323,10 +290,12 @@ keel_err_t bsp_boot_slot_inspect(uint16_t fw_id, fw_info_t *out_info)
         return KEEL_ERR_FAIL;
     }
 
-    (void)memcpy(&info, (const void *)(uintptr_t)(slot_origin + KEEL_MEM_FW_INFO_OFFSET),
-                 sizeof(info));
-    if ((info.magic != FW_INFO_MAGIC) || (info.struct_version != FW_INFO_STRUCT_VERSION) ||
-        (info.fw_id != fw_id) || (info.image_origin != slot_origin))
+    if (!fw_info_decode_raw((const uint8_t *)(uintptr_t)(slot_origin + KEEL_MEM_FW_INFO_OFFSET),
+                            (size_t)(slot_size - KEEL_MEM_FW_INFO_OFFSET), &info))
+    {
+        return KEEL_ERR_FAIL;
+    }
+    if ((info.fw_id != fw_id) || (info.image_origin != slot_origin))
     {
         return KEEL_ERR_FAIL;
     }

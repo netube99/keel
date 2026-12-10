@@ -35,17 +35,21 @@ void ringbuf_clear(ringbuf_t *rb)
 
 size_t ringbuf_avail(const ringbuf_t *rb)
 {
-    size_t head = 0u;
+    size_t cap = 0u;
     size_t tail = 0u;
+    size_t head = 0u;
+    size_t avail = 0u;
 
     if ((rb == NULL) || (rb->buf == NULL))
     {
         return 0u;
     }
 
-    head = atomic_load_explicit(&rb->head, memory_order_acquire);
+    cap = rb->mask + 1u;
     tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
-    return (size_t)(head - tail);
+    head = atomic_load_explicit(&rb->head, memory_order_acquire);
+    avail = (size_t)(head - tail);
+    return (avail > cap) ? cap : avail;
 }
 
 size_t ringbuf_free(const ringbuf_t *rb)

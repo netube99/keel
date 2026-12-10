@@ -11,10 +11,11 @@ macro(keel_board_setup_rev DEFAULT_REV)
         message(FATAL_ERROR "Board revision header not found: ${BOARD_REV_HEADER}")
     endif()
 
-    configure_file(
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    file(COPY_FILE
         "${BOARD_REV_HEADER}"
         "${CMAKE_CURRENT_BINARY_DIR}/generated/board_rev_cfg.h"
-        COPYONLY
+        ONLY_IF_DIFFERENT
     )
 endmacro()
 

@@ -114,14 +114,7 @@ uint32_t bsp_cpu_clock_hz(void);
 #error "Unknown FreeRTOS port"
 #endif
 
-#define configASSERT(x)                                                  \
-    do                                                                   \
-    {                                                                    \
-        if ((x) == 0)                                                    \
-        {                                                                \
-            core_assert_fail(__FILE__, (uint32_t)__LINE__, "configASSERT"); \
-        }                                                                \
-    } while (0)
+#define configASSERT(x)                         CORE_ASSERT((x) != 0)
 /* clang-format on */
 
 #endif /* BSP_RTOS_FREERTOS_CONFIG_H */

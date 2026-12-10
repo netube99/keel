@@ -1,43 +1,37 @@
-# AGENTS.md — AI & Developer Collaboration Baseline
+# AGENTS.md — AI & Contributor Baseline
 
-## 0. Guiding Philosophy — Restrained, Practical, Disciplined (指导思想：克制、务实、规范)
-`keel` is an embedded MCU software development and engineering management system guided by **restraint, practicality, and discipline** — never ceremony, compliance theater, or framework bloat:
-1. **Solve Real Failure Modes Only**: Every file, option, preset, script, and dependency must fix or prevent a concrete embedded hardware/runtime/architecture failure. Never add features merely to check off "enterprise/certification/open-source optics" lists.
-2. **Minimum Necessary Mechanism**: Rely on compiler and linker physics first (`-Werror`, `-Wstack-usage`, target-scoped CMake visibility, `keel_newlib_noheap`, `--gc-sections`, `--print-memory-usage`) instead of building custom Python verification frameworks, redundant binary/budget wrappers, or extra external tool dependencies.
-3. **Explicit Anti-Goals (Do NOT Add Unprompted)**:
-   - No global `hal/` abstraction layer.
-   - No lint/format-exempt `generated/` backdoors inside `bsp/` (vendor GUI codegen stays in untracked `tmp/` and is distilled into clean BARR-C:2018 code).
-   - No virtual/emulated reference boards (e.g., QEMU boards) or heavy emulator dependencies in `keel`.
-   - No custom one-size-fits-all OTA/bootloader binary patching or image-packing scripts (real products define their own bootloader/signing format).
-   - No ceremonial compliance/governance document sprawl (`SECURITY.md`, ADR bureaucracies, devcontainers, etc.) that adds maintenance noise without improving firmware reliability.
+## 0. Project Charter & Convergence Discipline (核心定位与收敛铁律)
+
+`keel` is strictly a **disciplined software engineering management system** for embedded projects. It provides **only two things**:
+1. A **minimal, generic code-organization skeleton** (layered DAG, build/target isolation, hardware/OS boundaries).
+2. A **standardized build, debug, and automated verification toolchain** (`CMake`, presets, formatting, `clang-tidy`, DAG boundary checks, host tests).
+
+Everything outside these two responsibilities is **out of scope**:
+- **No Specialized Design**: Keep primitives minimal; never expand them into general-purpose frameworks, add speculative hooks/policies, support uncompiled ISAs/features, or bypass safety/ABI wrappers for premature micro-optimizations.
+- **Reproducible Defects Only**: Change code only to fix a reproducible compile/link error, UB, overflow, race/deadlock, broken runtime contract, or verification-gate violation. Concluding *"No blocking defects; keep current code as-is"* is valid and preferred.
+- **Deletion & Consolidation First**: Prefer deleting dead code and deduplicating logic over adding abstractions. Never hide reverted/obsolete behavior behind default-off `#if` switches or unused shims.
+- **Explicit Anti-Goals**: No global `hal/` layer; no lint-exempt `generated/` backdoors inside `bsp/`; no emulated/QEMU reference boards; no generic OTA/image-packing scripts; no ceremonial governance doc sprawl.
 
 ## 1. Core Invariants
-1. **Architecture & Isolation**: Follow [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep `third_party/` strictly read-only; keep `core/`, `drivers/`, and portable `middleware/` free of vendor SDK, RTOS, or board/MCU headers; keep reusable `drivers/` passive via injected `*_ops_t` callbacks. Firmware units live under `targets/<name>/` with strict horizontal isolation (no cross-target includes) and vertical isolation declared in `targets/<name>/target.cmake` (`KEEL_TARGET_ALLOWED_OSAL`, `KEEL_TARGET_USE_DRIVERS`, `KEEL_TARGET_USE_MIDDLEWARE`, `KEEL_BOARD_MODULES`). In FreeRTOS-enabled targets, `targets/<name>/` (and opt-in `middleware/rtos/`) may use native FreeRTOS APIs while remaining free of vendor SDK or board/MCU headers. Never place App peripheral ISRs in `board_core.c`.
-2. **Coding Standard**: Follow ISO **C17** (`CMAKE_C_EXTENSIONS OFF`) and **BARR-C:2018** in [docs/CODING_STYLE.md](docs/CODING_STYLE.md). Distill any vendor GUI code-generator output from untracked `tmp/` into minimal, BARR-C:2018-compliant `bsp/mcu/` and `bsp/boards/` modules.
-3. **FreeRTOS & Multi-Firmware ABI Discipline**: Static allocation only (`xTaskCreateStatic`, `xQueueCreateStatic`, `StaticTask_t`, `StaticQueue_t`; zero dynamic heap); serialize shared `LOG_*` output via `log_set_lock()` with `osal_mutex_t` (and use `log_enter_panic_mode()` + `bsp_emergency_write()` on assert/fatal paths); keep `keel_target_run(max_cycles)` (`core/entry.h`) testable on `host_sim` / `host_sim_freertos` / `host_sim_boot` (use `#ifdef KEEL_FREERTOS_PORT_POSIX` for host stack sizing and `vTaskEndScheduler()`). For Bootloader & cross-firmware contracts (`targets/boot/`, `core/boot_handoff.h`, `core/fw_info.h`): keep Boot baremetal-only (`KEEL_TARGET_ALLOWED_OSAL "baremetal"`), never modify existing field offsets (append new handoff fields at the end only, queried via compiler-populated `struct_size` / `BOOT_HANDOFF_HAS_FIELD()`, never manual minor-version counters), derive `boot_caps` automatically from Boot's feature/command table, keep golden-byte ABI tests in `tests/test_unit.c` green, and ship factories only from tagged, regression-tested `boot-vX.Y.Z` release artifacts.
-4. **Reference Naming (`demo_` Prefix)**: All non-product reference boards, MCUs, and presets MUST be prefixed with `demo_` (e.g., `demo_at_start_l021`, `demo_at32l021`) so reference exemplars never mix with real product targets.
 
-## 2. Reference Patterns (Read Existing Code First)
-- **Driver (`*_ops_t` dependency inversion)**: [drivers/led.h](drivers/led.h) & [drivers/led.c](drivers/led.c)
-- **Thread-safe static middleware**: [middleware/kv.h](middleware/kv.h) & [middleware/kv.c](middleware/kv.c)
-- **Board CMake, SSOT memory map & `host_sim` stubs**: [bsp/boards/host_sim/board.cmake](bsp/boards/host_sim/board.cmake), [bsp/boards/host_sim/memory_map.cmake](bsp/boards/host_sim/memory_map.cmake), & [bsp/boards/host_sim/board_core.c](bsp/boards/host_sim/board_core.c)
-- **Multi-firmware targets & ABI handoff**: [targets/boot/target.cmake](targets/boot/target.cmake), [targets/app/target.cmake](targets/app/target.cmake), & [core/boot_handoff.h](core/boot_handoff.h)
-- **Host unit & lifecycle tests**: [tests/test_unit.c](tests/test_unit.c) & [tests/test_boot_lifecycle.c](tests/test_boot_lifecycle.c)
+1. **Architecture & Boundaries**: Follow [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep `third_party/` strictly read-only; keep `core/`, `drivers/`, and portable `middleware/` free of vendor SDK, RTOS, or board/MCU headers; keep `drivers/` passive (`*_ops_t`). Enforce horizontal & vertical isolation across `targets/<name>/` via `target.cmake`.
+2. **Coding Standard**: Follow ISO **C17** (`CMAKE_C_EXTENSIONS OFF`) and **BARR-C:2018** in [docs/CODING_STYLE.md](docs/CODING_STYLE.md).
+3. **BSP / MCU Changes**: Before modifying or adding anything under `bsp/`, read [bsp/AGENTS.md](bsp/AGENTS.md).
+4. **Runtime, RTOS & Multi-Firmware Contracts**:
+   - **Static Allocation Only**: Zero dynamic heap (`xTaskCreateStatic` / `xQueueCreateStatic`); serialize RTOS logging via `log_set_lock()`; use `log_enter_panic_mode()` + `bsp_emergency_write()` on fatal paths.
+   - **Host Testability**: Keep `keel_target_run(max_cycles)` (`core/entry.h`) runnable on `host_sim*` (scope POSIX host exit with `#ifdef KEEL_FREERTOS_PORT_POSIX` using `vTaskEndScheduler()` + `vTaskDelete(NULL)`).
+   - **Append-Only Boot ABI**: Keep Boot baremetal-only; never alter existing field offsets in `core/boot_handoff.h` or `core/fw_info.h` (query via `struct_size` / `*_HAS_FIELD()`, derive `boot_caps` from compile-time `BOOT_FEAT_*`, keep golden-byte tests in `tests/test_unit.c` green).
+5. **Reference Naming**: Prefix all non-product reference boards, MCUs, and presets with `demo_` so exemplars stay separate from product targets. Keep `demo_*` directories as non-compiled porting references until a product no longer needs them.
 
-## 3. BSP / MCU Porting & Reference Board Governance
-- **Before modifying or adding any real MCU/board under `bsp/`**, read [bsp/AGENTS.md](bsp/AGENTS.md).
-- **Keep the reference board as a non-compiled exemplar**: `bsp/boards/demo_at_start_l021/` and `bsp/mcu/demo_at32l021/` serve as living reference implementations for MCU/board porting (prefixed with `demo_` to stay clearly separated from real product boards/MCUs). Do **not** delete them prematurely when starting a new project.
-- **Opt-in demo SDK**: `third_party/at32l021_sdk` has `update = none` in `.gitmodules` so it is **not** downloaded by default on `git clone --recursive` or `git submodule update --init`. Only fetch it manually when explicitly compiling the AT-START-L021 demo:
-  - `git submodule update --init --checkout third_party/at32l021_sdk`
-- **Detaching the demo or switching to single-firmware-only in a product repo**:
-  - Remove `demo_at_start_l021*` entries from `CMakePresets.json` (this fully excludes `demo_at_start_l021` from builds, `clang-tidy`, and `ci` while keeping its source files available as a read-only reference).
-  - For single-firmware-only products, delete `targets/boot/` and remove `*_boot` / `demo_at_start_l021_app` presets from `CMakePresets.json` (`KEEL_TARGET` auto-selects the sole remaining target and defaults to `KEEL_MEMORY_SLOT=standalone` at Flash base with `RAM_HANDOFF = 0 B`).
-  - Rename `project(...)` in `CMakeLists.txt` and replace/trim demo logic in `targets/app/` as needed.
-  - For baremetal-only projects, you may optionally remove `bsp/rtos/`, `third_party/freertos_kernel`, `targets/app/app_freertos.c`, and `*_freertos` presets.
-  - Physical deletion of `bsp/boards/demo_at_start_l021/`, `bsp/mcu/demo_at32l021/`, `third_party/packs/`, and the `at32l021_sdk` entry in `.gitmodules` is strictly optional.
-  - Run `python3 tools/check.py ci` to verify the product project builds and passes all tests.
+## 2. Reference Patterns (Read Code First)
 
-## 4. Mandatory Verification Gates
-Run and pass both gates before completing any change:
-- `python3 tools/check.py all` (format check + layered DAG boundary + `clang-tidy` across all eligible presets)
-- `python3 tools/check.py ci` (full `-DENABLE_WERROR=ON` build & test matrix auto-discovered from `CMakePresets.json`)
+- Passive driver (`*_ops_t`): [drivers/led.h](drivers/led.h), [drivers/led.c](drivers/led.c)
+- Static thread-safe middleware: [middleware/kv.h](middleware/kv.h), [middleware/kv.c](middleware/kv.c)
+- Board CMake, SSOT memory map & host stubs: [bsp/boards/host_sim/board.cmake](bsp/boards/host_sim/board.cmake), [bsp/boards/host_sim/memory_map.cmake](bsp/boards/host_sim/memory_map.cmake), [bsp/boards/host_sim/board_core.c](bsp/boards/host_sim/board_core.c)
+- Multi-firmware targets & ABI: [targets/boot/target.cmake](targets/boot/target.cmake), [targets/app/target.cmake](targets/app/target.cmake), [core/boot_handoff.h](core/boot_handoff.h)
+- Host unit & lifecycle tests: [tests/test_unit.c](tests/test_unit.c), [tests/test_boot_lifecycle.c](tests/test_boot_lifecycle.c)
+
+## 3. Mandatory Verification
+
+- **Pre-completion gate**: `python3 tools/check.py ci` (format + DAG boundaries + parallel `clang-tidy` + `-DENABLE_WERROR=ON` build & host/ctest matrix from `CMakePresets.json`).
+- **Fast inner loop**: `python3 tools/check.py arch` (<100 ms) or `python3 tools/check.py lint --preset <name>`.

@@ -1,15 +1,19 @@
 #include "core/fw_info.h"
-#include "core/assert.h"
 #include "core/types.h"
 #include "fw_meta_gen.h"
 
-CORE_STATIC_ASSERT(sizeof(fw_info_t) == 128u,
+#include <string.h>
+
+CORE_STATIC_ASSERT(sizeof(fw_info_t) == FW_INFO_V1_SIZE,
                    "fw_info_t size must remain 128 bytes with zero padding");
 CORE_STATIC_ASSERT(offsetof(fw_info_t, magic) == 0u, "fw_info_t.magic offset drifted");
+CORE_STATIC_ASSERT(offsetof(fw_info_t, abi_major) == 4u, "fw_info_t.abi_major offset drifted");
+CORE_STATIC_ASSERT(offsetof(fw_info_t, struct_size) == 6u, "fw_info_t.struct_size offset drifted");
 CORE_STATIC_ASSERT(offsetof(fw_info_t, fw_id) == 8u, "fw_info_t.fw_id offset drifted");
 CORE_STATIC_ASSERT(offsetof(fw_info_t, image_origin) == 12u,
                    "fw_info_t.image_origin offset drifted");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, target) == 24u, "fw_info_t.target offset drifted");
+CORE_STATIC_ASSERT(offsetof(fw_info_t, target) == FW_INFO_MIN_SIZE,
+                   "fw_info_t.target offset drifted");
 
 #if defined(__APPLE__)
 #define FW_INFO_ATTR CORE_USED CORE_SECTION("__DATA,fw_info")
@@ -19,11 +23,10 @@ CORE_STATIC_ASSERT(offsetof(fw_info_t, target) == 24u, "fw_info_t.target offset 
 
 static const fw_info_t g_fw_info FW_INFO_ATTR = {
     .magic = FW_INFO_MAGIC,
-    .struct_version = FW_INFO_STRUCT_VERSION,
+    .abi_major = FW_INFO_ABI_MAJOR,
     .struct_size = (uint16_t)sizeof(fw_info_t),
     .fw_id = FW_META_FW_ID,
-    .abi_major = FW_INFO_ABI_MAJOR,
-    .abi_minor = FW_INFO_ABI_MINOR,
+    .hdr_reserved = 0u,
     .image_origin = FW_META_IMAGE_ORIGIN,
     .ver_major = FW_META_VER_MAJOR,
     .ver_minor = FW_META_VER_MINOR,
@@ -41,4 +44,43 @@ static const fw_info_t g_fw_info FW_INFO_ATTR = {
 const fw_info_t *fw_info_get(void)
 {
     return &g_fw_info;
+}
+
+bool fw_info_decode_raw(const uint8_t *buf, size_t buf_cap, fw_info_t *out_info)
+{
+    uint32_t magic = 0u;
+    uint16_t abi_major = 0u;
+    uint16_t wire_size = 0u;
+    size_t copy_len = 0u;
+
+    if ((buf == NULL) || (out_info == NULL) || (buf_cap < FW_INFO_MIN_SIZE))
+    {
+        return false;
+    }
+
+    (void)memcpy(&magic, &buf[0], sizeof(magic));
+    (void)memcpy(&abi_major, &buf[4], sizeof(abi_major));
+    (void)memcpy(&wire_size, &buf[6], sizeof(wire_size));
+
+    if ((magic != FW_INFO_MAGIC) || (abi_major != FW_INFO_ABI_MAJOR))
+    {
+        return false;
+    }
+    if ((wire_size < FW_INFO_MIN_SIZE) || ((size_t)wire_size > buf_cap) || ((wire_size % 4u) != 0u))
+    {
+        return false;
+    }
+
+    (void)memset(out_info, 0, sizeof(*out_info));
+    copy_len = ((size_t)wire_size < sizeof(*out_info)) ? (size_t)wire_size : sizeof(*out_info);
+    (void)memcpy(out_info, buf, copy_len);
+    out_info->struct_size = wire_size;
+
+    out_info->target[sizeof(out_info->target) - 1u] = '\0';
+    out_info->board[sizeof(out_info->board) - 1u] = '\0';
+    out_info->board_rev[sizeof(out_info->board_rev) - 1u] = '\0';
+    out_info->git_hash[sizeof(out_info->git_hash) - 1u] = '\0';
+    out_info->build_type[sizeof(out_info->build_type) - 1u] = '\0';
+    out_info->build_time[sizeof(out_info->build_time) - 1u] = '\0';
+    return true;
 }

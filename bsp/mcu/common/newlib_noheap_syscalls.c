@@ -77,8 +77,7 @@ int _read(int fd, char *ptr, int len)
 void *_sbrk(int incr)
 {
     UNUSED(incr);
-    errno = ENOMEM;
-    return (void *)-1;
+    bsp_fatal(KEEL_ERR_NO_MEM);
 }
 
 int _write(int fd, char *ptr, int len)

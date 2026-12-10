@@ -5,7 +5,7 @@
 #include KEEL_CMSIS_HEADER
 #include "bsp/bsp.h"
 #include "cortex_m.h"
-#include "core/assert.h"
+#include "core/crc32.h"
 #include "core/fw_info.h"
 #include "core/types.h"
 
@@ -47,22 +47,6 @@ CORE_WEAK void bsp_fault_emergency_hook(void)
 {
 }
 
-static uint32_t fault_crc32(const uint8_t *data, size_t len)
-{
-    uint32_t crc = 0xFFFFFFFFu;
-
-    for (size_t i = 0u; i < len; i++)
-    {
-        crc ^= (uint32_t)data[i];
-        for (uint32_t bit = 0u; bit < 8u; bit++)
-        {
-            uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
-            crc = (crc >> 1u) ^ (0xEDB88320u & mask);
-        }
-    }
-    return ~crc;
-}
-
 static void fault_finalize_and_flush(void)
 {
     const fw_info_t *info = fw_info_get();
@@ -70,7 +54,7 @@ static void fault_finalize_and_flush(void)
     g_fault_rec.owner_fw_id = (info != NULL) ? (uint32_t)info->fw_id : 0u;
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
-    g_fault_rec.crc32 = fault_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
+    g_fault_rec.crc32 = core_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
 
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
     SCB_CleanDCache_by_Addr((uint32_t *)&g_fault_rec, (int32_t)sizeof(g_fault_rec));
@@ -182,7 +166,7 @@ static bool fault_read_impl(bsp_fault_info_t *out_info, bool clear_record)
         return false;
     }
 
-    expected_crc = fault_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
+    expected_crc = core_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
     if (g_fault_rec.crc32 != expected_crc)
     {
         if (clear_record)

@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import dataclasses
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -18,21 +20,14 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 SELF_DIRS = ("targets", "middleware", "core", "drivers", "bsp", "tests")
 ARCH_ISOLATED_DIRS = ("targets", "middleware", "core", "drivers")
-TIDY_DIRS = (
-    "targets",
-    "middleware",
-    "core",
-    "drivers",
-    "bsp/mcu/host",
-    "bsp/boards/host_sim",
-    "tests",
-)
 C_EXTENSIONS = {".c", ".h"}
 
-BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+COMMENT_OR_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^">]+)[">]', re.MULTILINE)
 FIND_PROGRAM_RE = re.compile(r"find_program\(\s*\w+\s+([^\s\)]+)")
+GITMODULE_PATH_RE = re.compile(r"^\s*path\s*=\s*(\S+)", re.MULTILINE)
+THIRD_PARTY_REF_RE = re.compile(r"third_party/[A-Za-z0-9_.-]+")
+MCU_CMAKE_REF_RE = re.compile(r"bsp/mcu/[A-Za-z0-9_./-]+/mcu\.cmake")
 
 # Strict C17 standard headers (+ <atomic> for C++17 ringbuf.h interop guard)
 BSP_DOMAIN_HEADER_RE = re.compile(r"^bsp/bsp(?:_[a-z0-9_]+)?\.h$")
@@ -247,24 +242,54 @@ def _required_toolchain_program(tc_path: Path) -> str | None:
     return None
 
 
+def _gitmodule_paths() -> set[str]:
+    gm_path = ROOT_DIR / ".gitmodules"
+    if not gm_path.exists():
+        return set()
+    text = gm_path.read_text(encoding="utf-8", errors="replace")
+    return {m.group(1).strip() for m in GITMODULE_PATH_RE.finditer(text)}
+
+
+def _is_submodule_initialized(rel_path: str) -> bool:
+    sub_dir = ROOT_DIR / rel_path
+    return sub_dir.is_dir() and any(sub_dir.iterdir())
+
+
+def _board_required_submodules(board: str, known_submodules: set[str]) -> list[str]:
+    board_cmake = ROOT_DIR / "bsp" / "boards" / board / "board.cmake"
+    if not board_cmake.exists() or not known_submodules:
+        return []
+    texts = [board_cmake.read_text(encoding="utf-8", errors="replace")]
+    for m in MCU_CMAKE_REF_RE.finditer(texts[0]):
+        mcu_cmake = ROOT_DIR / m.group(0)
+        if mcu_cmake.exists():
+            texts.append(mcu_cmake.read_text(encoding="utf-8", errors="replace"))
+    found: set[str] = set()
+    for text in texts:
+        for m in THIRD_PARTY_REF_RE.finditer(text):
+            ref = m.group(0)
+            if ref in known_submodules:
+                found.add(ref)
+    return sorted(found)
+
+
 def preset_skip_reason(preset: PresetInfo) -> str | None:
     if not (ROOT_DIR / "targets" / preset.target / "target.cmake").exists():
         return f"target '{preset.target}' not present"
     if not (ROOT_DIR / "bsp" / "boards" / preset.board / "board.cmake").exists():
         return f"board '{preset.board}' not present"
+    known_submodules = _gitmodule_paths()
     if preset.osal_backend == "freertos":
         if not (ROOT_DIR / "bsp" / "rtos" / "freertos").exists():
             return "bsp/rtos/freertos not present"
-        if not (ROOT_DIR / "third_party" / "freertos_kernel" / "tasks.c").exists():
+        if not _is_submodule_initialized("third_party/freertos_kernel"):
             return "third_party/freertos_kernel not initialized"
     if preset.diag_backend in ("rtt", "both"):
-        if not (ROOT_DIR / "third_party" / "segger_rtt" / "RTT" / "SEGGER_RTT.c").exists():
+        if not _is_submodule_initialized("third_party/segger_rtt"):
             return "third_party/segger_rtt not initialized"
-    if preset.board == "demo_at_start_l021":
-        if not (
-            ROOT_DIR / "third_party" / "at32l021_sdk" / "libraries" / "drivers" / "src" / "at32l021_crm.c"
-        ).exists():
-            return "third_party/at32l021_sdk not initialized"
+    for submod in _board_required_submodules(preset.board, known_submodules):
+        if not _is_submodule_initialized(submod):
+            return f"{submod} not initialized"
     if preset.toolchain_file is not None:
         prog = _required_toolchain_program(preset.toolchain_file)
         if prog and not shutil.which(prog):
@@ -356,7 +381,15 @@ def run_format(check_only: bool, files: list[Path] | None = None) -> int:
 
 
 def _strip_comments(text: str) -> str:
-    return LINE_COMMENT_RE.sub("", BLOCK_COMMENT_RE.sub("", text))
+    def _repl(match: re.Match[str]) -> str:
+        tok = match.group(0)
+        if tok.startswith('"'):
+            return tok
+        if tok.startswith("/*"):
+            return "\n" * tok.count("\n")
+        return ""
+
+    return COMMENT_OR_STR_RE.sub(_repl, text)
 
 
 def _is_include_allowed(
@@ -444,9 +477,12 @@ def check_arch_boundaries() -> int:
 
     bsp_contract_files = sorted(
         p
-        for p in (ROOT_DIR / "bsp").glob("bsp*.h")
+        for p in (ROOT_DIR / "bsp").iterdir()
         if p.is_file()
-        and BSP_DOMAIN_HEADER_RE.match(p.relative_to(ROOT_DIR).as_posix()) is not None
+        and (
+            BSP_DOMAIN_HEADER_RE.match(p.relative_to(ROOT_DIR).as_posix()) is not None
+            or p.suffix == ".c"
+        )
     )
     for path in bsp_contract_files:
         rel = path.relative_to(ROOT_DIR)
@@ -459,7 +495,7 @@ def check_arch_boundaries() -> int:
                 "bsp_contract", rel_posix, inc_norm, delim, has_freertos, target_policies
             ):
                 violations.append(
-                    f"{rel}: include '{raw_inc}' not permitted in hardware-free bsp/bsp*.h contract"
+                    f"{rel}: include '{raw_inc}' not permitted in hardware-free bsp/ contract"
                 )
 
     mcu_files = iter_self_files(("bsp/mcu",), C_EXTENSIONS)
@@ -480,6 +516,7 @@ def check_arch_boundaries() -> int:
     board_files = iter_self_files(("bsp/boards",), C_EXTENSIONS)
     for path in board_files:
         rel = path.relative_to(ROOT_DIR)
+        board_name = rel.parts[2] if len(rel.parts) >= 3 else ""
         clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
         for match in INCLUDE_RE.finditer(clean_text):
             inc_norm = posixpath.normpath(match.group(2))
@@ -487,6 +524,12 @@ def check_arch_boundaries() -> int:
                 violations.append(
                     f"{rel}: bsp/boards/ must not depend on target header '{match.group(2)}' (use core/entry.h)"
                 )
+            if inc_norm.startswith("bsp/boards/"):
+                inc_parts = inc_norm.split("/")
+                if len(inc_parts) < 3 or inc_parts[2] != board_name:
+                    violations.append(
+                        f"{rel}: bsp/boards/{board_name}/ must not include sibling board header '{match.group(2)}'"
+                    )
 
     if violations:
         print("[arch-boundary] FAILED:", file=sys.stderr)
@@ -559,15 +602,13 @@ def _get_cross_tidy_extra_args(compiler_prog: str) -> list[str]:
     return args
 
 
-def _tidy_batch(
+def _tidy_one(
     clang_tidy: str,
     build_dir: Path,
-    c_files: list[Path],
+    c_file: Path,
     werror: bool,
-    cross_compiler: str | None = None,
-) -> int:
-    if not c_files:
-        return 0
+    extra_args: list[str],
+) -> tuple[int, str, str]:
     cmd = [
         clang_tidy,
         "-p",
@@ -575,21 +616,28 @@ def _tidy_batch(
         "--quiet",
         "--extra-arg=-Wno-unknown-warning-option",
     ]
-    if cross_compiler is not None:
-        cmd.extend(_get_cross_tidy_extra_args(cross_compiler))
+    cmd.extend(extra_args)
     if werror:
         cmd.append("--warnings-as-errors=*")
-    cmd.extend(str(p) for p in c_files)
+    cmd.append(str(c_file))
 
-    res = subprocess.run(cmd, cwd=ROOT_DIR)
-    if res.returncode == 0:
-        print(
-            f"[lint:clang-tidy] OK ({len(c_files)} translation units in {build_dir.name})"
-        )
-    return res.returncode
+    res = subprocess.run(
+        cmd,
+        cwd=ROOT_DIR,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return res.returncode, res.stdout, res.stderr
 
 
-def run_lint(build_dir: Path | None, werror: bool, strict: bool = False) -> int:
+def run_lint(
+    build_dir: Path | None,
+    werror: bool,
+    strict: bool = False,
+    preset_name: str | None = None,
+    jobs: int = 0,
+) -> int:
     arch_rc = check_arch_boundaries()
     if arch_rc != 0:
         return arch_rc
@@ -600,86 +648,111 @@ def run_lint(build_dir: Path | None, werror: bool, strict: bool = False) -> int:
         return 1
 
     presets = discover_presets()
-    primary = find_primary_host_preset(presets)
-    if primary is None:
-        print("ERROR: no eligible host_sim preset found", file=sys.stderr)
-        return 1
+    selected: list[tuple[PresetInfo, Path]] = []
 
-    primary_dir = build_dir if build_dir is not None else primary.binary_dir
-    cc_db = ensure_compile_commands(primary_dir, primary.name)
-    if cc_db is None:
-        return 1
-
-    tidy_prefixes = tuple(f"{d}/" for d in (*TIDY_DIRS, "bsp/rtos"))
-    c_files = c_files_from_compile_db(cc_db, include_prefixes=tidy_prefixes)
-    linted_files: set[Path] = set(c_files)
-    rc = _tidy_batch(clang_tidy, primary_dir, c_files, werror)
-    if rc != 0:
-        return rc
-
-    scanned_32bit_core = False
-    for preset in presets:
-        if preset.name == primary.name or preset.sanitizer != "none":
-            continue
+    if preset_name is not None:
+        preset_map = {p.name: p for p in presets}
+        if preset_name not in preset_map:
+            avail = ", ".join(sorted(preset_map)) or "(none)"
+            print(
+                f"ERROR: unknown preset '{preset_name}'. Available: {avail}",
+                file=sys.stderr,
+            )
+            return 1
+        preset = preset_map[preset_name]
         reason = preset_skip_reason(preset)
         if reason is not None:
-            if strict:
-                print(
-                    f"[lint] ERROR (strict): {preset.name} skipped: {reason}",
-                    file=sys.stderr,
-                )
-                return 1
-            print(f"[lint] SKIP {preset.name}: {reason}")
-            continue
-        preset_cc_db = ensure_compile_commands(preset.binary_dir, preset.name)
-        if preset_cc_db is None:
+            print(f"[lint] ERROR: preset '{preset.name}' unavailable: {reason}", file=sys.stderr)
             return 1
+        selected.append((preset, build_dir if build_dir is not None else preset.binary_dir))
+    else:
+        primary = find_primary_host_preset(presets)
+        if primary is None:
+            print("ERROR: no eligible host_sim preset found", file=sys.stderr)
+            return 1
+        ordered = [primary] + [
+            p for p in presets if p.name != primary.name and p.sanitizer == "none"
+        ]
+        for preset in ordered:
+            reason = preset_skip_reason(preset)
+            if reason is not None:
+                if strict:
+                    print(
+                        f"[lint] ERROR (strict): {preset.name} skipped: {reason}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                print(f"[lint] SKIP {preset.name}: {reason}")
+                continue
+            p_dir = (
+                build_dir
+                if (build_dir is not None and preset.name == primary.name)
+                else preset.binary_dir
+            )
+            selected.append((preset, p_dir))
 
+    self_prefixes = tuple(f"{d}/" for d in SELF_DIRS)
+    seen_keys: set[tuple[str, str, Path]] = set()
+    tasks: list[tuple[str, Path, Path, list[str]]] = []
+    counts_by_preset: dict[str, int] = {}
+
+    for preset, p_dir in selected:
+        cc_db = ensure_compile_commands(p_dir, preset.name)
+        if cc_db is None:
+            return 1
         cross_compiler = (
             _required_toolchain_program(preset.toolchain_file)
             if preset.toolchain_file is not None
             else None
         )
-        scan_core_32 = (
-            cross_compiler is not None
-            and preset.osal_backend == "freertos"
-            and not scanned_32bit_core
+        compiler_key = cross_compiler if cross_compiler is not None else "host"
+        extra_args = (
+            _get_cross_tidy_extra_args(cross_compiler) if cross_compiler is not None else []
         )
-        prefixes = (
-            ("bsp/", "targets/", "middleware/", "core/", "drivers/")
-            if scan_core_32
-            else ("bsp/", "targets/", "middleware/", "tests/")
-        )
-        exclude_pfx = (
-            ("bsp/mcu/host/", "bsp/boards/host_sim/")
-            if cross_compiler is not None
-            else ()
-        )
-        extra_files = c_files_from_compile_db(
-            preset_cc_db,
-            include_prefixes=prefixes,
-            exclude_prefixes=exclude_pfx,
-        )
-        if scan_core_32:
-            batch = extra_files
-            scanned_32bit_core = True
-        else:
-            batch = [
-                f
-                for f in extra_files
-                if f.relative_to(ROOT_DIR).parts[0] == "bsp" or f not in linted_files
-            ]
-        linted_files.update(batch)
-        rc = _tidy_batch(
-            clang_tidy,
-            preset.binary_dir,
-            batch,
-            werror,
-            cross_compiler=cross_compiler,
-        )
-        if rc != 0:
-            return rc
+        c_files = c_files_from_compile_db(cc_db, include_prefixes=self_prefixes)
+        preset_count = 0
+        for c_file in c_files:
+            dedup_key = (compiler_key, preset.osal_backend, c_file)
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+            tasks.append((preset.name, p_dir, c_file, extra_args))
+            preset_count += 1
+        if preset_count > 0:
+            counts_by_preset[preset.name] = preset_count
 
+    if not tasks:
+        print("[lint:clang-tidy] OK (0 translation units)")
+        return 0
+
+    max_workers = jobs if jobs > 0 else max(1, os.cpu_count() or 1)
+    max_workers = min(max_workers, len(tasks))
+    failed = False
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        future_map = {
+            pool.submit(_tidy_one, clang_tidy, p_dir, c_file, werror, extra_args): (
+                p_name,
+                c_file,
+            )
+            for p_name, p_dir, c_file, extra_args in tasks
+        }
+        for fut in concurrent.futures.as_completed(future_map):
+            rc, out, err = fut.result()
+            if out:
+                sys.stdout.write(out)
+            if err:
+                sys.stderr.write(err)
+            if rc != 0:
+                failed = True
+
+    if failed:
+        return 1
+
+    for preset, _ in selected:
+        cnt = counts_by_preset.get(preset.name, 0)
+        if cnt > 0:
+            print(f"[lint:clang-tidy] OK ({cnt} translation units in {preset.name})")
     return 0
 
 
@@ -750,7 +823,7 @@ def run_stack_report(build_dir: Path | None, preset_name: str | None, top_n: int
     return 0
 
 
-def run_ci(strict: bool = False) -> int:
+def run_ci(strict: bool = False, jobs: int = 0) -> int:
     rc = run_format(check_only=True)
     if rc != 0:
         return rc
@@ -778,7 +851,7 @@ def run_ci(strict: bool = False) -> int:
         if res.returncode != 0:
             return res.returncode
 
-    rc = run_lint(build_dir=None, werror=True, strict=strict)
+    rc = run_lint(build_dir=None, werror=True, strict=strict, jobs=jobs)
     if rc != 0:
         return rc
 
@@ -822,19 +895,25 @@ def main() -> int:
     p_fmt.add_argument("--check", action="store_true", help="Check without modifying")
     p_fmt.add_argument("--staged", action="store_true", help="Only staged git files")
 
+    sub.add_parser("arch", help="Run fast whitelist architecture boundary check")
+
     p_lint = sub.add_parser(
-        "lint", help="Run clang-tidy (all eligible presets) and whitelist arch check"
+        "lint", help="Run clang-tidy (all eligible presets or --preset) and whitelist arch check"
     )
+    p_lint.add_argument("--preset", default=None, help="Run clang-tidy for a single preset")
     p_lint.add_argument("--build-dir", default=None, help="Primary host build dir override")
     p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")
     p_lint.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
+    p_lint.add_argument("-j", "--jobs", type=int, default=0, help="Parallel clang-tidy workers")
 
     p_all = sub.add_parser("all", help="Run format --check and lint")
     p_all.add_argument("--build-dir", default=None, help="Primary host build dir override")
     p_all.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
+    p_all.add_argument("-j", "--jobs", type=int, default=0, help="Parallel clang-tidy workers")
 
     p_ci = sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
     p_ci.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
+    p_ci.add_argument("-j", "--jobs", type=int, default=0, help="Parallel clang-tidy workers")
 
     p_stack = sub.add_parser(
         "stack", help="Report top-N stack-consuming functions from GCC .su files"
@@ -862,19 +941,28 @@ def main() -> int:
                     files.append(ROOT_DIR / p)
         return run_format(check_only=args.check, files=files)
 
+    if args.command == "arch":
+        return check_arch_boundaries()
+
     if args.command == "lint":
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
-        return run_lint(bdir, werror=not args.no_werror, strict=args.strict)
+        return run_lint(
+            bdir,
+            werror=not args.no_werror,
+            strict=args.strict,
+            preset_name=args.preset,
+            jobs=args.jobs,
+        )
 
     if args.command == "all":
         rc = run_format(check_only=True)
         if rc != 0:
             return rc
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
-        return run_lint(bdir, werror=True, strict=args.strict)
+        return run_lint(bdir, werror=True, strict=args.strict, jobs=args.jobs)
 
     if args.command == "ci":
-        return run_ci(strict=args.strict)
+        return run_ci(strict=args.strict, jobs=args.jobs)
 
     if args.command == "stack":
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
