@@ -1,71 +1,39 @@
-# Embedded C Coding Style (BARR-C:2018)
+# Coding Style (ISO C17 / BARR-C:2018)
 
-This project adopts **BARR-C:2018** as its sole C17 coding standard, enforced via a lightweight 3-layer gate (`cmake/warnings.cmake`, `.clang-format`, `.clang-tidy`) and unified in `tools/check.py`.
+All project-owned C/H code follows **ISO C17** (`CMAKE_C_EXTENSIONS OFF`) and **BARR-C:2018**, enforced automatically by `cmake/warnings.cmake`, `.clang-format`, `.clang-tidy`, and `python3 tools/check.py`.
 
-## 1. Quick Reference (BARR-C:2018 Core Rules)
+## 1. Headers & Modules
 
-### Modules & Headers
-- Every `.h` file must use `#ifndef <MODULE>_<FILE>_H` / `#define <MODULE>_<FILE>_H` / `#endif /* <MODULE>_<FILE>_H */` include guards.
-- `#include` order is preserved (`SortIncludes: Never`); hardware-isolated layers (`targets/`, `middleware/`, `core/`, `drivers/`) must never include vendor SDK or concrete `bsp/mcu/` / `bsp/boards/` / `bsp/rtos/` headers (and Zone A layers `core/`, `drivers/`, portable `middleware/` must never include RTOS headers).
-- Public headers must include `extern "C"` guards for C++ compatibility.
+- Include guard format: `#ifndef <MODULE>_<FILE>_H` / `#define <MODULE>_<FILE>_H` / `#endif /* <MODULE>_<FILE>_H */`.
+- Public headers must wrap declarations in `#ifdef __cplusplus extern "C" { ... } #endif`.
+- Preserve include order (`SortIncludes: Never`) and respect layer whitelists checked by `python3 tools/check.py arch`.
 
-### Data Types & Bitwise Operations
-- Use standard fixed-width types (`uint8_t`, `int16_t`, `uint32_t`, `bool`, `size_t`) instead of raw `int`/`long` for hardware or protocol data.
-- Always use unsigned literals with `u` suffix (e.g., `0u`, `1u << 5u`) for bitmasks, shifts, and unsigned comparisons.
-- Avoid `float`/`double` promotions (`-Wdouble-promotion`) and exact float equality (`-Wfloat-equal`).
+## 2. Types, Naming & Style
 
-### Naming Conventions
+- Use fixed-width standard types (`uint8_t`, `int16_t`, `uint32_t`, `bool`, `size_t`) for hardware, ABI, and protocol data.
+- Suffix unsigned bitmask/shift/comparison literals with `u` (`0u`, `1u << 5u`). Avoid implicit `float`/`double` promotions and exact float equality.
+- Formatting: Allman braces, 4-space indent, LF endings, 100-column limit; always brace `if`/`else`/`for`/`while`/`do` bodies.
+- Initialize local variables at declaration; mark module-internal symbols `static` and read-only data/pointers `const`.
+- Prefer `core/types.h` portability macros (`CORE_STATIC_ASSERT`, `CORE_NODISCARD`, `CORE_IGNORE_RESULT`, `CORE_NORETURN`, `CORE_SECTION`, `CORE_USED`, `CORE_WEAK`, `CORE_ALIGNED`, `UNUSED`, `ARRAY_SIZE`).
+
 | Entity | Convention | Example |
 | :--- | :--- | :--- |
-| Functions & local variables | `lower_case` | `drv_led_set`, `cycle_count` |
-| Global / file-scope variables | `g_` + `lower_case` | `g_fw_info`, `g_write_fn` |
-| `typedef` types | `lower_case` + `_t` | `keel_err_t`, `drv_led_t` |
-| `struct` / `enum` tags | `lower_case` | `struct ringbuf` |
-| Macros & `enum` constants | `UPPER_CASE` | `KEEL_OK`, `APP_TAG` |
-| Semantic prefixes (review) | `b_` (bool), `p_` (pointer) when helpful | `b_ready`, `p_buf` |
+| Functions & locals | `lower_case` | `drv_led_set`, `cycle_count` |
+| File/global variables | `g_` + `lower_case` | `g_fw_info` |
+| `typedef` / `struct` / `enum` | `lower_case_t` / `lower_case` | `keel_err_t`, `struct ringbuf` |
+| Macros & enum constants | `UPPER_CASE` | `KEEL_OK`, `APP_TAG` |
 
-### Control Flow, Formatting & Keywords
-- **Allman braces**, 4-space indentation, no tabs, LF endings, 100-column limit.
-- Always use `{}` around `if`, `else`, `for`, `while`, `do` bodies; no single-line statements or multiple statements per line.
-- Initialize every local variable at declaration (`cppcoreguidelines-init-variables`).
-- Declare module-internal functions and variables `static`; mark immutable descriptors and read-only pointer parameters `const`.
-- Prefer `core/types.h` portability macros over raw compiler attributes: `CORE_NODISCARD`, `CORE_IGNORE_RESULT(expr)`, `CORE_NORETURN`, `CORE_SECTION(sec)`, `CORE_USED`, `CORE_WEAK`, `CORE_ALIGNED(n)`, `UNUSED(x)`, `ARRAY_SIZE(arr)`.
+## 3. Embedded Reliability
 
-## 2. Embedded Reliability Rules (Review & Design)
+1. **Bounded Polling**: Every hardware flag wait must have a bounded timeout returning `KEEL_ERR_TIMEOUT` (wrap-safe unsigned tick subtraction).
+2. **No Heap or Recursion**: Never allocate dynamically or recurse in firmware runtime paths.
+3. **Checked Errors**: Handle every `CORE_NODISCARD` return value (or explicitly discard best-effort calls with `CORE_IGNORE_RESULT()`).
 
-1. **Bounded Hardware Polling**: Every register/flag wait loop must include a bounded timeout (e.g., `osal_get_tick_ms()` / `osal_port_tick_ms()` or bounded counter) and return `KEEL_ERR_TIMEOUT` on expiry.
-2. **No Post-Init Dynamic Memory or Recursion**: Never call `malloc`/`free` or write recursive functions in firmware runtime paths.
-3. **Mandatory Error Handling**: Functions returning `keel_err_t` marked with `CORE_NODISCARD` must have their return value checked by callers (or explicitly discarded via `CORE_IGNORE_RESULT(expr)` on best-effort paths).
+## 4. Deviations
 
-## 3. Running Checks Locally
-
-```bash
-# 1. Auto-format self-written C/H files (app, middleware, core, drivers, bsp, tests)
-python3 tools/check.py format
-
-# 2. Read-only format + layered DAG boundary + clang-tidy gate
-python3 tools/check.py all
-
-# 3. Full CI gate (all checks, -Werror builds for baremetal & FreeRTOS, ctest)
-python3 tools/check.py ci
-
-# 4. Inspect top-N per-function stack usage from GCC .su files
-python3 tools/check.py stack
-
-# Optional: install git pre-commit hook (checks staged files with clang-format)
-python3 tools/check.py install-hooks
-```
-
-## 4. Deviation Policy
-
-Global suppression of warnings or checks is **forbidden**. Localized deviations are permitted only for unavoidable low-level code (e.g., fixed ISR vector names, register bit-banding, linker section attributes) and **must** include a brief reason comment:
+Global suppression of warnings or lint checks is forbidden. Unavoidable low-level deviations (e.g., fixed ISR names, linker symbols, syscall stubs) require a localized comment explaining why:
 
 ```c
-// clang-format off
-/* Reason: fixed hardware register layout table */
-...
-// clang-format on
-
-/* Reason: ... */
-// NOLINT(bugprone-...)
+/* Reason: fixed hardware vector / ABI symbol name */
+/* NOLINT(readability-identifier-naming) */
 ```

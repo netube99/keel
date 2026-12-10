@@ -1,5 +1,5 @@
 #include "core/boot_handoff.h"
-#include "core/assert.h"
+#include "core/crc32.h"
 
 #include <string.h>
 
@@ -36,23 +36,9 @@ CORE_STATIC_ASSERT(offsetof(boot_handoff_t, boot_attempts) == 44u, "boot_attempt
 CORE_STATIC_ASSERT(offsetof(boot_handoff_t, reserved) == 46u, "reserved offset drifted");
 CORE_STATIC_ASSERT(offsetof(boot_handoff_t, cmd_arg) == 48u, "cmd_arg offset drifted");
 
-static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t len)
-{
-    for (size_t i = 0u; i < len; i++)
-    {
-        crc ^= (uint32_t)data[i];
-        for (uint32_t bit = 0u; bit < 8u; bit++)
-        {
-            uint32_t mask = (uint32_t)(0u - (crc & 1u));
-            crc = (crc >> 1u) ^ (0xEDB88320u & mask);
-        }
-    }
-    return crc;
-}
-
 uint32_t boot_handoff_crc32_raw(const uint8_t *buf, uint16_t wire_size)
 {
-    uint32_t crc = 0xFFFFFFFFu;
+    uint32_t crc = CORE_CRC32_INIT;
 
     if ((buf == NULL) || (wire_size < BOOT_HANDOFF_HDR_SIZE))
     {
@@ -60,11 +46,11 @@ uint32_t boot_handoff_crc32_raw(const uint8_t *buf, uint16_t wire_size)
     }
 
     /* Hash bytes [0..15] (header before crc32) and [20..wire_size) (payload) */
-    crc = crc32_update(crc, buf, 16u);
+    crc = core_crc32_update(crc, buf, 16u);
     if (wire_size > BOOT_HANDOFF_HDR_SIZE)
     {
-        crc = crc32_update(crc, &buf[BOOT_HANDOFF_HDR_SIZE],
-                           (size_t)(wire_size - BOOT_HANDOFF_HDR_SIZE));
+        crc = core_crc32_update(crc, &buf[BOOT_HANDOFF_HDR_SIZE],
+                                (size_t)(wire_size - BOOT_HANDOFF_HDR_SIZE));
     }
     return ~crc;
 }
@@ -202,4 +188,37 @@ bool boot_token_decode(uint32_t raw, uint32_t raw_inv, boot_token_t *out_tok)
         out_tok->flags = (uint8_t)(raw & 0x0Fu);
     }
     return true;
+}
+
+const char *boot_reset_cause_str(uint32_t cause, const char *fallback)
+{
+    if ((cause & BOOT_RESET_STANDBY) != 0u)
+    {
+        return "STANDBY";
+    }
+    if ((cause & BOOT_RESET_WDT) != 0u)
+    {
+        return "WDT";
+    }
+    if ((cause & BOOT_RESET_WWDT) != 0u)
+    {
+        return "WWDT";
+    }
+    if ((cause & BOOT_RESET_SW) != 0u)
+    {
+        return "SW";
+    }
+    if ((cause & BOOT_RESET_POR) != 0u)
+    {
+        return "POR";
+    }
+    if ((cause & BOOT_RESET_PIN) != 0u)
+    {
+        return "NRST";
+    }
+    if ((cause & BOOT_RESET_LOW_PWR) != 0u)
+    {
+        return "LOW_PWR";
+    }
+    return (fallback != NULL) ? fallback : "UNKNOWN";
 }

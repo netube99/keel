@@ -68,11 +68,12 @@ function(keel_board_configure_executable TARGET_NAME)
     target_link_options(${TARGET_NAME}
         PRIVATE
             "-L${CMAKE_CURRENT_BINARY_DIR}/generated"
+            "-L${KEEL_CORTEX_M_COMMON_DIR}"
             "-T${BOARD_LINKER_SCRIPT}"
     )
 
     set_target_properties(${TARGET_NAME} PROPERTIES
-        LINK_DEPENDS "${BOARD_LINKER_SCRIPT};${KEEL_MEMORY_REGIONS_LD}"
+        LINK_DEPENDS "${BOARD_LINKER_SCRIPT};${KEEL_MEMORY_REGIONS_LD};${KEEL_CORTEX_M_COMMON_DIR}/keel_cortex_m_sections.ld"
     )
 
     target_link_libraries(${TARGET_NAME}

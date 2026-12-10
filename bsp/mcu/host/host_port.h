@@ -31,6 +31,11 @@ void host_time_set_fake_mode(bool enabled, uint32_t initial_ms);
 void host_time_advance_ms(uint32_t delta_ms);
 
 /**
+ * @brief Step host idle wait (advances 1 ms in fake-tick mode, or sleeps 1 ms in real time).
+ */
+void host_time_idle_step(void);
+
+/**
  * @brief Test hook invoked when host osal_port_wfi_from_irq_disabled() sleeps.
  */
 typedef void (*host_wfi_hook_t)(bool irq_was_masked, void *ctx);
@@ -95,6 +100,7 @@ void host_sim_inject_fault(const bsp_fault_info_t *fault);
 void host_sim_set_boot_trap(host_boot_trap_fn_t fn, void *ctx);
 
 /* Internal host MCU backing functions used by host_sim board_core.c */
+uint32_t host_sim_reset_epoch(void);
 uint32_t host_sim_latch_hw_reset(uint32_t *out_raw);
 bool host_sim_handoff_read_raw(uint8_t *out_buf, size_t len);
 void host_sim_handoff_write_raw(const uint8_t *buf, size_t len);

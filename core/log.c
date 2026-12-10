@@ -349,7 +349,7 @@ static void log_vformat(log_buf_t *out, const char *fmt, va_list *args)
         default:
             buf_putc(out, '%');
             buf_putc(out, *p);
-            break;
+            return;
         }
         p++;
     }
@@ -413,7 +413,7 @@ void log_printf(log_level_t level, const char *tag, const char *fmt, ...)
     log_unlock_fn_t unlock_fn = g_unlock_fn;
     void *lock_ctx = g_lock_ctx;
 
-    if ((write_fn == NULL) || (level > g_log_level))
+    if ((write_fn == NULL) || (level < LOG_LEVEL_ERROR) || (level > g_log_level))
     {
         return;
     }

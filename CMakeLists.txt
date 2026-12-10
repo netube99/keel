@@ -59,8 +59,10 @@ set(KEEL_TARGET_STACK_LIMIT "")
 set(KEEL_TARGET_LOG_LEVEL "")
 set(KEEL_BOARD_MODULES "")
 set(KEEL_TARGET_SRCS "")
+set(KEEL_TARGET_SRCS_BAREMETAL "")
+set(KEEL_TARGET_SRCS_FREERTOS "")
 
-# First pass: resolve OSAL/DIAG defaults so target.cmake can select sources accurately.
+# Single-pass declarative load of target properties and per-OSAL source lists.
 include("${KEEL_TARGET_CMAKE}")
 
 if("${KEEL_OSAL_BACKEND}" STREQUAL "")
@@ -84,8 +86,29 @@ if(NOT KEEL_DIAG_BACKEND STREQUAL "uart"
     message(FATAL_ERROR "Unsupported KEEL_DIAG_BACKEND='${KEEL_DIAG_BACKEND}'. Expected 'uart', 'rtt', or 'both'.")
 endif()
 
-# Re-evaluate target.cmake once KEEL_OSAL_BACKEND is finalized so OSAL-dependent SRCS match.
-include("${KEEL_TARGET_CMAKE}")
+if(KEEL_OSAL_BACKEND STREQUAL "freertos")
+    list(APPEND KEEL_TARGET_SRCS ${KEEL_TARGET_SRCS_FREERTOS})
+else()
+    list(APPEND KEEL_TARGET_SRCS ${KEEL_TARGET_SRCS_BAREMETAL})
+endif()
+
+set(_keel_log_compile_level "")
+if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "")
+    string(TOUPPER "${KEEL_TARGET_LOG_LEVEL}" KEEL_TARGET_LOG_LEVEL)
+    if(KEEL_TARGET_LOG_LEVEL STREQUAL "NONE")
+        set(_keel_log_compile_level "(-1)")
+    elseif(KEEL_TARGET_LOG_LEVEL STREQUAL "ERROR")
+        set(_keel_log_compile_level "0")
+    elseif(KEEL_TARGET_LOG_LEVEL STREQUAL "WARN")
+        set(_keel_log_compile_level "1")
+    elseif(KEEL_TARGET_LOG_LEVEL STREQUAL "INFO")
+        set(_keel_log_compile_level "2")
+    elseif(KEEL_TARGET_LOG_LEVEL STREQUAL "DEBUG")
+        set(_keel_log_compile_level "3")
+    else()
+        message(FATAL_ERROR "Unsupported KEEL_TARGET_LOG_LEVEL='${KEEL_TARGET_LOG_LEVEL}'. Expected NONE, ERROR, WARN, INFO, or DEBUG.")
+    endif()
+endif()
 
 set(BOARD_CMAKE "${CMAKE_SOURCE_DIR}/bsp/boards/${BOARD}/board.cmake")
 if(NOT EXISTS "${BOARD_CMAKE}")
@@ -96,6 +119,18 @@ include("${CMAKE_SOURCE_DIR}/cmake/warnings.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/keel_board_helpers.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/keel_memory_map.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/firmware_artifacts.cmake")
+
+# Target-wide policy INTERFACE applied uniformly to all self-owned firmware libraries.
+add_library(keel_target_policy INTERFACE)
+if(NOT "${_keel_log_compile_level}" STREQUAL "")
+    target_compile_definitions(keel_target_policy INTERFACE LOG_COMPILE_LEVEL=${_keel_log_compile_level})
+endif()
+if(NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL ""
+   AND CMAKE_C_COMPILER_ID STREQUAL "GNU"
+   AND KEEL_SANITIZER STREQUAL "none"
+   AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_options(keel_target_policy INTERFACE "-Wstack-usage=${KEEL_TARGET_STACK_LIMIT}")
+endif()
 
 # Board resolves memory map, defines keel_arch_flags, keel_mcu, keel_board (composed from
 # KEEL_BOARD_MODULES), optional RTOS/diag libs, BOARD_MAIN_SRC, and keel_board_configure_executable().
@@ -111,10 +146,14 @@ endif()
 set(KEEL_CORE_SRCS
     core/assert.c
     core/boot_handoff.c
+    core/crc32.c
+    core/err.c
     core/fw_info.c
-    core/log.c
     core/ringbuf.c
 )
+if(NOT KEEL_TARGET_LOG_LEVEL STREQUAL "NONE" OR BOARD STREQUAL "host_sim")
+    list(APPEND KEEL_CORE_SRCS core/log.c)
+endif()
 if(KEEL_OSAL_BACKEND STREQUAL "baremetal")
     list(APPEND KEEL_CORE_SRCS core/osal.c)
 endif()
@@ -159,12 +198,14 @@ if(KEEL_TARGET_USE_MIDDLEWARE OR BOARD STREQUAL "host_sim")
     )
     target_link_libraries(keel_middleware
         PUBLIC
-            keel_drivers
             keel_core
         PRIVATE
             keel_arch_flags
             project_warnings
     )
+    if(TARGET keel_drivers)
+        target_link_libraries(keel_middleware PUBLIC keel_drivers)
+    endif()
 endif()
 
 # Active firmware target library (replaces singleton keel_app)
@@ -187,13 +228,18 @@ endif()
 if(KEEL_OSAL_BACKEND STREQUAL "freertos" AND TARGET freertos_kernel)
     target_link_libraries(keel_target PRIVATE freertos_kernel)
 endif()
-if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "")
-    target_compile_definitions(keel_target PRIVATE LOG_COMPILE_LEVEL=${KEEL_TARGET_LOG_LEVEL})
-endif()
-if(NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL ""
-   AND CMAKE_C_COMPILER_ID STREQUAL "GNU"
-   AND KEEL_SANITIZER STREQUAL "none")
-    target_compile_options(keel_target PRIVATE "-Wstack-usage=${KEEL_TARGET_STACK_LIMIT}")
+
+# Standalone builds supply weak default bsp_boot_* stubs so single-firmware boards need zero Boot boilerplate.
+if(KEEL_ACTIVE_SLOT STREQUAL "standalone")
+    add_library(keel_bsp_boot_weak STATIC
+        bsp/bsp_boot_weak.c
+    )
+    target_link_libraries(keel_bsp_boot_weak
+        PRIVATE
+            keel_core
+            keel_arch_flags
+            project_warnings
+    )
 endif()
 
 # Firmware executable
@@ -203,15 +249,31 @@ add_executable(firmware
 target_link_libraries(firmware
     PRIVATE
         keel_target
-        keel_core
 )
-if(KEEL_TARGET_USE_MIDDLEWARE)
-    target_link_libraries(firmware PRIVATE keel_middleware)
-endif()
-if(KEEL_TARGET_USE_DRIVERS)
-    target_link_libraries(firmware PRIVATE keel_drivers)
-endif()
 keel_board_configure_executable(firmware)
+if(TARGET keel_bsp_boot_weak)
+    target_link_libraries(firmware PRIVATE keel_bsp_boot_weak)
+endif()
+
+# Apply target policy (LOG_COMPILE_LEVEL & -Wstack-usage) uniformly after project_warnings
+# so tighter per-target stack limits override the default warning flag across all firmware code.
+foreach(_keel_fw_lib
+    keel_core
+    keel_drivers
+    keel_middleware
+    keel_target
+    keel_mcu
+    keel_board
+    keel_rtos
+    keel_segger_rtt
+    keel_newlib_noheap
+    keel_bsp_boot_weak
+    firmware
+)
+    if(TARGET ${_keel_fw_lib})
+        target_link_libraries(${_keel_fw_lib} PRIVATE keel_target_policy)
+    endif()
+endforeach()
 
 if(BOARD STREQUAL "host_sim")
     enable_testing()

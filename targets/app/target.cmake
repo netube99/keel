@@ -11,14 +11,12 @@ set(KEEL_TARGET_USE_MIDDLEWARE ON)
 set(KEEL_TARGET_MIN_STACK_SIZE 0x00000800)
 set(KEEL_BOARD_MODULES diag led stage_default)
 
-if(KEEL_OSAL_BACKEND STREQUAL "freertos")
-    set(KEEL_TARGET_SRCS
-        "${KEEL_TARGET_DIR}/app_common.c"
-        "${KEEL_TARGET_DIR}/app_freertos.c"
-    )
-else()
-    set(KEEL_TARGET_SRCS
-        "${KEEL_TARGET_DIR}/app_common.c"
-        "${KEEL_TARGET_DIR}/app.c"
-    )
-endif()
+set(KEEL_TARGET_SRCS
+    "${KEEL_TARGET_DIR}/app_common.c"
+)
+set(KEEL_TARGET_SRCS_BAREMETAL
+    "${KEEL_TARGET_DIR}/app.c"
+)
+set(KEEL_TARGET_SRCS_FREERTOS
+    "${KEEL_TARGET_DIR}/app_freertos.c"
+)

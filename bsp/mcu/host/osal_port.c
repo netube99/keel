@@ -33,7 +33,7 @@ void osal_port_irq_restore(uint32_t state)
 
 void osal_port_idle(void)
 {
-    (void)sched_yield();
+    host_time_idle_step();
 }
 
 void osal_port_wfi_from_irq_disabled(uint32_t saved_state)

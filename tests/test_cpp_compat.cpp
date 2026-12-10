@@ -2,6 +2,7 @@
 #include "bsp/bsp_boot.h"
 #include "core/assert.h"
 #include "core/boot_handoff.h"
+#include "core/crc32.h"
 #include "core/entry.h"
 #include "core/err.h"
 #include "core/fw_info.h"

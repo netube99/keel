@@ -1,5 +1,6 @@
 #include "core/assert.h"
 #include "core/boot_handoff.h"
+#include "core/crc32.h"
 #include "core/err.h"
 #include "core/fw_info.h"
 #include "core/log.h"
@@ -10,11 +11,10 @@
 #include "host_port.h"
 #include "middleware/kv.h"
 #include "bsp/bsp.h"
+#include "tests/test_harness.h"
 
 #include <limits.h>
 #include <setjmp.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #ifdef KEEL_USE_FREERTOS
@@ -27,16 +27,6 @@ CORE_NORETURN void bsp_fatal(keel_err_t err)
     abort();
 }
 #endif
-
-#define TEST_ASSERT(cond)                                                                         \
-    do                                                                                            \
-    {                                                                                             \
-        if (!(cond))                                                                              \
-        {                                                                                         \
-            (void)fprintf(stderr, "TEST_ASSERT failed: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-            abort();                                                                              \
-        }                                                                                         \
-    } while (0)
 
 typedef struct
 {
@@ -148,12 +138,17 @@ static void test_err_str(void)
 static void test_fw_info(void)
 {
     const fw_info_t *info = fw_info_get();
+    fw_info_t decoded;
+    uint8_t raw[144];
+    uint16_t wire_size = 0u;
+    uint16_t bad_abi = 2u;
     size_t time_len = 0u;
 
     TEST_ASSERT(info != NULL);
     TEST_ASSERT(info->magic == FW_INFO_MAGIC);
-    TEST_ASSERT(info->struct_version == FW_INFO_STRUCT_VERSION);
+    TEST_ASSERT(info->abi_major == FW_INFO_ABI_MAJOR);
     TEST_ASSERT(info->struct_size == sizeof(fw_info_t));
+    TEST_ASSERT(FW_INFO_HAS_FIELD(info, build_time));
     TEST_ASSERT(info->fw_id > 0u);
     TEST_ASSERT(strlen(info->target) > 0u);
     TEST_ASSERT(strlen(info->board) > 0u);
@@ -161,6 +156,58 @@ static void test_fw_info(void)
     time_len = strlen(info->build_time);
     TEST_ASSERT((time_len > 0u) && ((info->build_time[time_len - 1u] == 'Z') ||
                                     (strcmp(info->build_time, "unknown") == 0)));
+
+    /* Unterminated fixed string fields in raw flash must be forced NUL-terminated */
+    (void)memset(raw, 'X', sizeof(raw));
+    (void)memcpy(raw, info, sizeof(*info));
+    (void)memset(&raw[offsetof(fw_info_t, target)], 'A', sizeof(info->target));
+    (void)memset(&raw[offsetof(fw_info_t, board)], 'B', sizeof(info->board));
+    (void)memset(&raw[offsetof(fw_info_t, board_rev)], 'C', sizeof(info->board_rev));
+    (void)memset(&raw[offsetof(fw_info_t, git_hash)], 'D', sizeof(info->git_hash));
+    (void)memset(&raw[offsetof(fw_info_t, build_type)], 'E', sizeof(info->build_type));
+    (void)memset(&raw[offsetof(fw_info_t, build_time)], 'F', sizeof(info->build_time));
+    TEST_ASSERT(fw_info_decode_raw(raw, sizeof(*info), &decoded));
+    TEST_ASSERT(strlen(decoded.target) == (sizeof(decoded.target) - 1u));
+    TEST_ASSERT(strlen(decoded.board) == (sizeof(decoded.board) - 1u));
+    TEST_ASSERT(strlen(decoded.board_rev) == (sizeof(decoded.board_rev) - 1u));
+    TEST_ASSERT(strlen(decoded.git_hash) == (sizeof(decoded.git_hash) - 1u));
+    TEST_ASSERT(strlen(decoded.build_type) == (sizeof(decoded.build_type) - 1u));
+    TEST_ASSERT(strlen(decoded.build_time) == (sizeof(decoded.build_time) - 1u));
+
+    /* Short older peer: trailing omitted fields must zero-initialize */
+    wire_size = 40u; /* header + target[16] only */
+    (void)memcpy(&raw[6], &wire_size, sizeof(wire_size));
+    TEST_ASSERT(fw_info_decode_raw(raw, sizeof(*info), &decoded));
+    TEST_ASSERT(decoded.struct_size == 40u);
+    TEST_ASSERT(FW_INFO_HAS_FIELD(&decoded, target));
+    TEST_ASSERT(!FW_INFO_HAS_FIELD(&decoded, board));
+    TEST_ASSERT(decoded.board[0] == '\0');
+    TEST_ASSERT(decoded.build_time[0] == '\0');
+
+    /* Forward compatibility: newer larger peer decodes known prefix and keeps wire struct_size */
+    wire_size = 144u;
+    (void)memcpy(&raw[6], &wire_size, sizeof(wire_size));
+    TEST_ASSERT(fw_info_decode_raw(raw, sizeof(raw), &decoded));
+    TEST_ASSERT(decoded.struct_size == 144u);
+
+    /* Reject truncated buffer, unaligned/undersized struct_size, or incompatible abi_major */
+    TEST_ASSERT(!fw_info_decode_raw(raw, sizeof(*info), &decoded));
+    wire_size = 20u;
+    (void)memcpy(&raw[6], &wire_size, sizeof(wire_size));
+    TEST_ASSERT(!fw_info_decode_raw(raw, sizeof(*info), &decoded));
+    wire_size = 26u;
+    (void)memcpy(&raw[6], &wire_size, sizeof(wire_size));
+    TEST_ASSERT(!fw_info_decode_raw(raw, sizeof(*info), &decoded));
+    (void)memcpy(raw, info, sizeof(*info));
+    (void)memcpy(&raw[4], &bad_abi, sizeof(bad_abi));
+    TEST_ASSERT(!fw_info_decode_raw(raw, sizeof(*info), &decoded));
+
+    /* IEEE 802.3 CRC32 standard check vector & reset cause mapping */
+    TEST_ASSERT(core_crc32((const uint8_t *)"123456789", 9u) == 0xCBF43926u);
+    TEST_ASSERT(
+        strcmp(boot_reset_cause_str(BOOT_RESET_STANDBY | BOOT_RESET_POR, NULL), "STANDBY") == 0);
+    TEST_ASSERT(strcmp(boot_reset_cause_str(BOOT_RESET_NONE, "custom"), "custom") == 0);
+    TEST_ASSERT(strcmp(boot_reset_cause_str(BOOT_RESET_NONE, NULL), "UNKNOWN") == 0);
 }
 
 static void test_boot_handoff_abi(void)
@@ -286,6 +333,22 @@ static void test_log(void)
 
     LOG_I("t", "suppressed");
     TEST_ASSERT(cap.calls == 0u);
+
+    /* LOG_LEVEL_NONE passed directly must never emit output */
+    log_printf(LOG_LEVEL_NONE, "t", "must_not_emit");
+    TEST_ASSERT(cap.calls == 0u);
+
+    /* Unknown format specifier must abort formatting early to avoid va_list misalignment */
+    {
+        void (*volatile raw_log)(log_level_t, const char *, const char *, ...) = log_printf;
+
+        memset(&cap, 0, sizeof(cap));
+        raw_log(LOG_LEVEL_ERROR, "t", "pre=%q tail=%d", 123);
+        TEST_ASSERT(cap.calls == 1u);
+        TEST_ASSERT(strstr(cap.buf, "pre=%q\r\n") != NULL);
+        TEST_ASSERT(strstr(cap.buf, "tail=") == NULL);
+        memset(&cap, 0, sizeof(cap));
+    }
 
     /* Verify standard & extended C17 specifiers (%zu, %lld, %.4s, %-5s, INT_MIN)
      * do not misalign subsequent varargs */
@@ -525,10 +588,18 @@ static void test_time_and_osal_delay(void)
     TEST_ASSERT(last_wake == 6u);
     TEST_ASSERT(osal_get_tick_ms() == 6u);
 
+    /* 1 ms periodic loop must advance exactly +1 tick per cycle with zero +1 jitter */
+    for (uint32_t step = 1u; step <= 5u; step++)
+    {
+        osal_delay_until(&last_wake, 1u);
+        TEST_ASSERT(last_wake == (6u + step));
+        TEST_ASSERT(osal_get_tick_ms() == (6u + step));
+    }
+
     /* Overrun case */
     host_time_advance_ms(25u);
     osal_delay_until(&last_wake, 10u);
-    TEST_ASSERT(last_wake == 31u);
+    TEST_ASSERT(last_wake == 36u);
     host_time_set_fake_mode(false, 0u);
 
     TEST_ASSERT(host_time_init() == KEEL_OK);
@@ -719,6 +790,8 @@ static void test_conc_rb_producer(void *arg)
             }
             ringbuf_write_commit(&g_conc_rb, chunk);
             sent += chunk;
+            TEST_ASSERT(ringbuf_avail(&g_conc_rb) <= sizeof(g_conc_rb_storage));
+            TEST_ASSERT(ringbuf_free(&g_conc_rb) <= sizeof(g_conc_rb_storage));
         }
         else
         {

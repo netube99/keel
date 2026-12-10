@@ -5,23 +5,11 @@
 #include "core/fw_info.h"
 #include "core/types.h"
 #include "host_port.h"
+#include "tests/test_harness.h"
 
 #include <setjmp.h>
 #include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-
-#define BOOT_TEST_ASSERT(cond)                                                              \
-    do                                                                                      \
-    {                                                                                       \
-        if (!(cond))                                                                        \
-        {                                                                                   \
-            (void)fprintf(stderr, "BOOT_TEST_ASSERT failed: %s (%s:%d)\n", #cond, __FILE__, \
-                          __LINE__);                                                        \
-            abort();                                                                        \
-        }                                                                                   \
-    } while (0)
 
 #define TEST_FW_ID_APP2 3u
 
@@ -38,8 +26,8 @@ static void boot_test_trap_cb(const host_boot_trap_event_t *ev, void *ctx)
 {
     boot_test_trap_t *t = (boot_test_trap_t *)ctx;
 
-    BOOT_TEST_ASSERT(t != NULL);
-    BOOT_TEST_ASSERT(ev != NULL);
+    TEST_ASSERT(t != NULL);
+    TEST_ASSERT(ev != NULL);
     t->last_ev = *ev;
     t->trap_hits++;
     longjmp(t->env, 1);
@@ -52,9 +40,9 @@ static void run_boot_once(void)
     if (setjmp(g_trap.env) == 0)
     {
         (void)keel_target_run(1u);
-        BOOT_TEST_ASSERT(false); /* Boot must jump or fatal, never return */
+        TEST_ASSERT(false); /* Boot must jump or fatal, never return */
     }
-    BOOT_TEST_ASSERT(g_trap.trap_hits == 1u);
+    TEST_ASSERT(g_trap.trap_hits == 1u);
 }
 
 static void install_slot(uint16_t fw_id, const char *name, uint32_t origin)
@@ -63,11 +51,9 @@ static void install_slot(uint16_t fw_id, const char *name, uint32_t origin)
 
     (void)memset(&info, 0, sizeof(info));
     info.magic = FW_INFO_MAGIC;
-    info.struct_version = FW_INFO_STRUCT_VERSION;
+    info.abi_major = FW_INFO_ABI_MAJOR;
     info.struct_size = (uint16_t)sizeof(fw_info_t);
     info.fw_id = fw_id;
-    info.abi_major = FW_INFO_ABI_MAJOR;
-    info.abi_minor = FW_INFO_ABI_MINOR;
     info.image_origin = origin;
     info.ver_major = 1u;
     info.ver_minor = 0u;
@@ -85,17 +71,17 @@ static void test_cold_por_handoff(void)
 
     run_boot_once();
 
-    BOOT_TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
-    BOOT_TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+    TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
 
-    BOOT_TEST_ASSERT(bsp_boot_handoff_read(&handoff) == KEEL_OK);
-    BOOT_TEST_ASSERT((handoff.flags & BOOT_HANDOFF_FLAG_HANDED_OFF) != 0u);
-    BOOT_TEST_ASSERT((handoff.reset_cause & BOOT_RESET_POR) != 0u);
-    BOOT_TEST_ASSERT(handoff.active_fw_id == FW_ID_APP);
-    BOOT_TEST_ASSERT(handoff.boot_ver_major == 1u);
-    BOOT_TEST_ASSERT((handoff.boot_caps & BOOT_CAP_MULTI_SLOT) != 0u);
-    BOOT_TEST_ASSERT((handoff.boot_caps & BOOT_CAP_FAST_WAKEUP) != 0u);
-    BOOT_TEST_ASSERT((handoff.boot_caps & BOOT_CAP_ROLLBACK) != 0u);
+    TEST_ASSERT(bsp_boot_handoff_read(&handoff) == KEEL_OK);
+    TEST_ASSERT((handoff.flags & BOOT_HANDOFF_FLAG_HANDED_OFF) != 0u);
+    TEST_ASSERT((handoff.reset_cause & BOOT_RESET_POR) != 0u);
+    TEST_ASSERT(handoff.active_fw_id == FW_ID_APP);
+    TEST_ASSERT(handoff.boot_ver_major == 1u);
+    TEST_ASSERT((handoff.boot_caps & BOOT_CAP_MULTI_SLOT) != 0u);
+    TEST_ASSERT((handoff.boot_caps & BOOT_CAP_FAST_WAKEUP) != 0u);
+    TEST_ASSERT((handoff.boot_caps & BOOT_CAP_ROLLBACK) != 0u);
 }
 
 static void test_standby_fast_wakeup_with_poisoned_sram(void)
@@ -112,18 +98,18 @@ static void test_standby_fast_wakeup_with_poisoned_sram(void)
     install_slot(TEST_FW_ID_APP2, "app2", 0x08020000u);
 
     /* App2 writes Tier-1 token before entering Standby; Standby poisons all SRAM with 0xA5 */
-    BOOT_TEST_ASSERT(bsp_boot_token_write(&wake_tok) == KEEL_OK);
+    TEST_ASSERT(bsp_boot_token_write(&wake_tok) == KEEL_OK);
     host_sim_trigger_reset(BOOT_RESET_STANDBY);
-    BOOT_TEST_ASSERT(bsp_boot_handoff_read(&handoff) == KEEL_ERR_NOT_FOUND);
+    TEST_ASSERT(bsp_boot_handoff_read(&handoff) == KEEL_ERR_NOT_FOUND);
 
     run_boot_once();
 
-    BOOT_TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
-    BOOT_TEST_ASSERT(g_trap.last_ev.target_fw_id == TEST_FW_ID_APP2);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+    TEST_ASSERT(g_trap.last_ev.target_fw_id == TEST_FW_ID_APP2);
 
-    BOOT_TEST_ASSERT(bsp_boot_handoff_read(&handoff) == KEEL_OK);
-    BOOT_TEST_ASSERT((handoff.reset_cause & BOOT_RESET_STANDBY) != 0u);
-    BOOT_TEST_ASSERT(handoff.active_fw_id == TEST_FW_ID_APP2);
+    TEST_ASSERT(bsp_boot_handoff_read(&handoff) == KEEL_OK);
+    TEST_ASSERT((handoff.reset_cause & BOOT_RESET_STANDBY) != 0u);
+    TEST_ASSERT(handoff.active_fw_id == TEST_FW_ID_APP2);
 }
 
 static void test_fault_preserved_across_boot(void)
@@ -146,14 +132,14 @@ static void test_fault_preserved_across_boot(void)
     host_sim_trigger_reset(BOOT_RESET_SW);
 
     run_boot_once();
-    BOOT_TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
 
     /* Boot MUST NOT clear RAM_FAULT; App must still retrieve its own crash record */
-    BOOT_TEST_ASSERT(bsp_last_fault(&readback));
-    BOOT_TEST_ASSERT(readback.type == BSP_FAULT_EXCEPTION);
-    BOOT_TEST_ASSERT(readback.owner_fw_id == FW_ID_APP);
-    BOOT_TEST_ASSERT(readback.pc == 0x08005555u);
-    BOOT_TEST_ASSERT(!bsp_last_fault(&readback));
+    TEST_ASSERT(bsp_last_fault(&readback));
+    TEST_ASSERT(readback.type == BSP_FAULT_EXCEPTION);
+    TEST_ASSERT(readback.owner_fw_id == FW_ID_APP);
+    TEST_ASSERT(readback.pc == 0x08005555u);
+    TEST_ASSERT(!bsp_last_fault(&readback));
 }
 
 static void test_unconfirmed_multi_app_rollback(void)
@@ -167,22 +153,102 @@ static void test_unconfirmed_multi_app_rollback(void)
 
     host_sim_retention_reset_all();
     install_slot(TEST_FW_ID_APP2, "app2", 0x08020000u);
-    BOOT_TEST_ASSERT(bsp_boot_token_write(&switch_tok) == KEEL_OK);
+    TEST_ASSERT(bsp_boot_token_write(&switch_tok) == KEEL_OK);
 
     /* 3 consecutive resets without App2 calling bsp_boot_confirm_image() */
     for (uint32_t i = 0u; i < 3u; i++)
     {
         host_sim_trigger_reset(BOOT_RESET_WDT);
         run_boot_once();
-        BOOT_TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
-        BOOT_TEST_ASSERT(g_trap.last_ev.target_fw_id == TEST_FW_ID_APP2);
+        TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+        TEST_ASSERT(g_trap.last_ev.target_fw_id == TEST_FW_ID_APP2);
     }
 
     /* 4th reset triggers automatic rollback to primary FW_ID_APP */
     host_sim_trigger_reset(BOOT_RESET_WDT);
     run_boot_once();
-    BOOT_TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
-    BOOT_TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+    TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
+}
+
+static void test_unconfirmed_primary_app_triggers_fatal(void)
+{
+    host_sim_retention_reset_all();
+
+    /* 3 consecutive unconfirmed boots of primary FW_ID_APP */
+    for (uint32_t i = 0u; i < 3u; i++)
+    {
+        host_sim_trigger_reset(BOOT_RESET_WDT);
+        run_boot_once();
+        TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+        TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
+    }
+
+    /* 4th consecutive failure has no fallback -> must enter bsp_fatal instead of looping */
+    host_sim_trigger_reset(BOOT_RESET_WDT);
+    run_boot_once();
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_FATAL);
+    TEST_ASSERT(g_trap.last_ev.err == KEEL_ERR_STATE);
+}
+
+static void test_forbid_boot_self_jump(void)
+{
+    boot_handoff_t bad_handoff;
+    boot_token_t bad_tok = {
+        .target_fw_id = (uint8_t)FW_ID_BOOT,
+        .mode = (uint8_t)BOOT_TOKEN_MODE_STANDBY_FAST,
+        .attempts = 0u,
+        .flags = BOOT_TOKEN_FLAG_CONFIRMED,
+    };
+
+    host_sim_retention_reset_all();
+    install_slot(FW_ID_BOOT, "boot", 0x08000000u);
+
+    /* 1. Standby fast-wakeup targeting FW_ID_BOOT must be rejected */
+    TEST_ASSERT(bsp_boot_token_write(&bad_tok) == KEEL_OK);
+    host_sim_trigger_reset(BOOT_RESET_STANDBY);
+    run_boot_once();
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+    TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
+
+    /* 2. Handoff + token requesting FW_ID_BOOT must never self-jump */
+    host_sim_retention_reset_all();
+    install_slot(FW_ID_BOOT, "boot", 0x08000000u);
+    boot_handoff_init(&bad_handoff);
+    bad_handoff.req_cmd = (uint16_t)BOOT_CMD_BOOT_TARGET;
+    bad_handoff.req_target_id = FW_ID_BOOT;
+    TEST_ASSERT(bsp_boot_handoff_write(&bad_handoff) == KEEL_OK);
+    bad_tok.mode = (uint8_t)BOOT_TOKEN_MODE_BOOT_TARGET;
+    bad_tok.flags = 0u;
+    TEST_ASSERT(bsp_boot_token_write(&bad_tok) == KEEL_OK);
+
+    host_sim_trigger_reset(BOOT_RESET_SW);
+    run_boot_once();
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_JUMP);
+    TEST_ASSERT(g_trap.last_ev.target_fw_id == FW_ID_APP);
+}
+
+static void test_reset_epoch_latch_and_idempotency(void)
+{
+    uint32_t raw1 = 0u;
+    uint32_t raw2 = 0u;
+    uint32_t raw3 = 0u;
+
+    host_sim_retention_reset_all();
+    host_sim_trigger_reset(BOOT_RESET_POR);
+
+    /* Repeated queries within the same boot must stay idempotent and preserve raw value */
+    TEST_ASSERT(bsp_boot_hw_reset_cause(&raw1) == BOOT_RESET_POR);
+    TEST_ASSERT(raw1 == BOOT_RESET_POR);
+    TEST_ASSERT(bsp_boot_hw_reset_cause(&raw2) == BOOT_RESET_POR);
+    TEST_ASSERT(raw2 == BOOT_RESET_POR);
+    TEST_ASSERT(strcmp(bsp_reset_reason(), "POR") == 0);
+
+    /* Next simulated reset bumps reset_epoch and replaces latched reset cause cleanly */
+    host_sim_trigger_reset(BOOT_RESET_WDT);
+    TEST_ASSERT(strcmp(bsp_reset_reason(), "WDT") == 0);
+    TEST_ASSERT(bsp_boot_hw_reset_cause(&raw3) == BOOT_RESET_WDT);
+    TEST_ASSERT(raw3 == BOOT_RESET_WDT);
 }
 
 static void test_corrupt_primary_slot_triggers_fatal(void)
@@ -192,8 +258,8 @@ static void test_corrupt_primary_slot_triggers_fatal(void)
     host_sim_trigger_reset(BOOT_RESET_POR);
 
     run_boot_once();
-    BOOT_TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_FATAL);
-    BOOT_TEST_ASSERT(g_trap.last_ev.err == KEEL_ERR_FAIL);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_FATAL);
+    TEST_ASSERT(g_trap.last_ev.err == KEEL_ERR_FAIL);
 }
 
 int main(void)
@@ -202,6 +268,9 @@ int main(void)
     test_standby_fast_wakeup_with_poisoned_sram();
     test_fault_preserved_across_boot();
     test_unconfirmed_multi_app_rollback();
+    test_unconfirmed_primary_app_triggers_fatal();
+    test_forbid_boot_self_jump();
+    test_reset_epoch_latch_and_idempotency();
     test_corrupt_primary_slot_triggers_fatal();
     (void)printf("Boot lifecycle tests passed.\n");
     return 0;

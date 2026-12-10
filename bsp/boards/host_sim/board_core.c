@@ -13,6 +13,7 @@
 #include <string.h>
 
 static bool g_reset_latched = false;
+static uint32_t g_latched_epoch = 0u;
 static uint32_t g_reset_cause = BOOT_RESET_NONE;
 static uint32_t g_reset_raw = 0u;
 
@@ -31,12 +32,14 @@ static void host_latch_reset_once(void)
     boot_handoff_t handoff;
     const fw_info_t *self_info = fw_info_get();
     bool is_boot = (self_info != NULL) && (self_info->fw_id == FW_ID_BOOT);
+    uint32_t epoch = host_sim_reset_epoch();
 
-    if (g_reset_latched)
+    if (g_reset_latched && (g_latched_epoch == epoch))
     {
         return;
     }
     g_reset_latched = true;
+    g_latched_epoch = epoch;
 
     if (!is_boot && (bsp_boot_handoff_read(&handoff) == KEEL_OK) &&
         ((handoff.flags & BOOT_HANDOFF_FLAG_HANDED_OFF) != 0u))
@@ -53,18 +56,7 @@ static void host_latch_reset_once(void)
 
 uint32_t bsp_boot_hw_reset_cause(uint32_t *out_raw)
 {
-    /* Allow repeated simulated reset cycles in host tests by re-reading when cleared */
-    uint32_t fresh = host_sim_latch_hw_reset(&g_reset_raw);
-    if (fresh != BOOT_RESET_NONE)
-    {
-        g_reset_cause = fresh;
-        g_reset_latched = true;
-    }
-    else
-    {
-        host_latch_reset_once();
-    }
-
+    host_latch_reset_once();
     if (out_raw != NULL)
     {
         *out_raw = g_reset_raw;
@@ -80,27 +72,7 @@ const char *bsp_clock_desc(void)
 const char *bsp_reset_reason(void)
 {
     host_latch_reset_once();
-    if ((g_reset_cause & BOOT_RESET_STANDBY) != 0u)
-    {
-        return "STANDBY";
-    }
-    if ((g_reset_cause & BOOT_RESET_WDT) != 0u)
-    {
-        return "WDT";
-    }
-    if ((g_reset_cause & BOOT_RESET_SW) != 0u)
-    {
-        return "SW";
-    }
-    if ((g_reset_cause & BOOT_RESET_POR) != 0u)
-    {
-        return "POR";
-    }
-    if ((g_reset_cause & BOOT_RESET_PIN) != 0u)
-    {
-        return "NRST";
-    }
-    return "host process";
+    return boot_reset_cause_str(g_reset_cause, "host process");
 }
 
 bool bsp_peek_fault(bsp_fault_info_t *out_info)

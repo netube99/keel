@@ -24,6 +24,7 @@ typedef struct
 } host_sim_state_t;
 
 static host_sim_state_t g_sim;
+static uint32_t g_reset_epoch = 0u;
 
 static void host_sim_ensure_init(void)
 {
@@ -40,6 +41,7 @@ void host_sim_retention_reset_all(void)
 
     (void)memset(&g_sim, 0, sizeof(g_sim));
     g_sim.initialized = true;
+    g_reset_epoch++;
     (void)memset(g_sim.ram_handoff, HOST_SIM_POISON_BYTE, sizeof(g_sim.ram_handoff));
     g_sim.hw_reset_cause = BOOT_RESET_POR;
     g_sim.hw_reset_latched = false;
@@ -47,11 +49,9 @@ void host_sim_retention_reset_all(void)
     /* Populate a valid default FW_ID_APP slot so host_sim_boot can validate & jump cleanly */
     (void)memset(&default_app, 0, sizeof(default_app));
     default_app.magic = FW_INFO_MAGIC;
-    default_app.struct_version = FW_INFO_STRUCT_VERSION;
+    default_app.abi_major = FW_INFO_ABI_MAJOR;
     default_app.struct_size = (uint16_t)sizeof(fw_info_t);
     default_app.fw_id = FW_ID_APP;
-    default_app.abi_major = FW_INFO_ABI_MAJOR;
-    default_app.abi_minor = FW_INFO_ABI_MINOR;
     default_app.image_origin = 0x08004000u;
     default_app.ver_major = 0u;
     default_app.ver_minor = 2u;
@@ -85,6 +85,7 @@ void host_sim_trigger_reset(uint32_t reset_cause)
 
     g_sim.hw_reset_cause = reset_cause;
     g_sim.hw_reset_latched = false;
+    g_reset_epoch++;
 }
 
 void host_sim_set_slot_image(uint16_t fw_id, bool valid, const fw_info_t *info)
@@ -119,6 +120,12 @@ void host_sim_set_boot_trap(host_boot_trap_fn_t fn, void *ctx)
     host_sim_ensure_init();
     g_sim.trap_fn = fn;
     g_sim.trap_ctx = ctx;
+}
+
+uint32_t host_sim_reset_epoch(void)
+{
+    host_sim_ensure_init();
+    return g_reset_epoch;
 }
 
 uint32_t host_sim_latch_hw_reset(uint32_t *out_raw)
@@ -219,18 +226,22 @@ bool host_sim_fault_read(bsp_fault_info_t *out_info, bool clear_record)
 
 keel_err_t host_sim_slot_inspect(uint16_t fw_id, fw_info_t *out_info)
 {
+    fw_info_t decoded;
+
     host_sim_ensure_init();
     if ((fw_id >= HOST_SIM_MAX_SLOTS) || (!g_sim.slot_valid[fw_id]))
     {
         return KEEL_ERR_NOT_FOUND;
     }
-    if ((g_sim.slot_info[fw_id].magic != FW_INFO_MAGIC) || (g_sim.slot_info[fw_id].fw_id != fw_id))
+    if (!fw_info_decode_raw((const uint8_t *)&g_sim.slot_info[fw_id],
+                            sizeof(g_sim.slot_info[fw_id]), &decoded) ||
+        (decoded.fw_id != fw_id))
     {
         return KEEL_ERR_FAIL;
     }
     if (out_info != NULL)
     {
-        *out_info = g_sim.slot_info[fw_id];
+        *out_info = decoded;
     }
     return KEEL_OK;
 }

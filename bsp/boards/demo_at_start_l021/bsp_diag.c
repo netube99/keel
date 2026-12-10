@@ -77,8 +77,10 @@ keel_err_t bsp_stage2_diag_init(void)
     log_init(board_log_both_sink, &g_diag_uart, osal_get_tick_ms);
 #elif BOARD_DIAG_USE_RTT
     log_init(bsp_rtt_log_sink, NULL, osal_get_tick_ms);
-#else
+#elif BOARD_DIAG_USE_UART
     log_init(board_log_uart_sink, &g_diag_uart, osal_get_tick_ms);
+#else
+    log_init(NULL, NULL, osal_get_tick_ms);
 #endif
 
     log_set_level(LOG_LEVEL_INFO);

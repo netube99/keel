@@ -54,7 +54,9 @@ static StackType_t g_hb_stack[APP_TASK_STACK_WORDS];
 static StackType_t g_telemetry_stack[APP_TASK_STACK_WORDS];
 
 static drv_led_t *g_hb_led = NULL;
+#ifdef KEEL_FREERTOS_PORT_POSIX
 static uint32_t g_max_cycles = 0u;
+#endif
 
 static bool app_log_lock(void *ctx)
 {
@@ -141,15 +143,15 @@ static void app_telemetry_task_fn(void *arg)
                   (unsigned long)ev.seq, (unsigned long)ev.uptime_ms,
                   (unsigned long)ev.worker_ticks);
 
+#ifdef KEEL_FREERTOS_PORT_POSIX
             if ((g_max_cycles > 0u) && (ev.seq >= g_max_cycles))
             {
                 LOG_I(APP_TAG, "RTOS completed %lu cycles, stopping scheduler",
                       (unsigned long)ev.seq);
-#ifdef KEEL_FREERTOS_PORT_POSIX
                 vTaskEndScheduler();
-#endif
-                return;
+                vTaskDelete(NULL);
             }
+#endif
         }
     }
 }
@@ -195,7 +197,11 @@ int keel_target_run(uint32_t max_cycles)
     }
 
     g_hb_led = bsp_heartbeat_led();
+#ifdef KEEL_FREERTOS_PORT_POSIX
     g_max_cycles = max_cycles;
+#else
+    UNUSED(max_cycles);
+#endif
 
     if ((xTaskCreateStatic(app_worker_task_fn, "worker", APP_TASK_STACK_WORDS, NULL, 1u,
                            g_worker_stack, &g_worker_tcb) == NULL) ||

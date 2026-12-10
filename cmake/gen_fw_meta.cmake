@@ -89,7 +89,9 @@ endif()
 
 file(MAKE_DIRECTORY "${OUT_DIR}")
 
-file(WRITE "${OUT_DIR}/fw_meta_gen.h.tmp"
+file(CONFIGURE
+    OUTPUT "${OUT_DIR}/fw_meta_gen.h"
+    CONTENT
 "#ifndef FW_META_GEN_H
 #define FW_META_GEN_H
 
@@ -107,19 +109,12 @@ file(WRITE "${OUT_DIR}/fw_meta_gen.h.tmp"
 #define FW_META_BUILD_TIME   \"${FW_BUILD_TIME}\"
 
 #endif /* FW_META_GEN_H */
-")
-
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${OUT_DIR}/fw_meta_gen.h.tmp"
-            "${OUT_DIR}/fw_meta_gen.h"
+"
+    @ONLY
 )
-file(REMOVE "${OUT_DIR}/fw_meta_gen.h.tmp")
 
-file(WRITE "${OUT_DIR}/fw_meta_tag.txt.tmp" "${FW_GIT_TAG}")
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${OUT_DIR}/fw_meta_tag.txt.tmp"
-            "${OUT_DIR}/fw_meta_tag.txt"
+file(CONFIGURE
+    OUTPUT "${OUT_DIR}/fw_meta_tag.txt"
+    CONTENT "${FW_GIT_TAG}"
+    @ONLY
 )
-file(REMOVE "${OUT_DIR}/fw_meta_tag.txt.tmp")
