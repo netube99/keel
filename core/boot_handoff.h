@@ -1,6 +1,7 @@
 #ifndef CORE_BOOT_HANDOFF_H
 #define CORE_BOOT_HANDOFF_H
 
+#include "core/fw_info.h"
 #include "core/reset.h"
 #include "core/types.h"
 
@@ -49,6 +50,7 @@ typedef enum
 } keel_boot_token_mode_t;
 
 #define KEEL_BOOT_TOKEN_FLAG_CONFIRMED (1u << 0u)
+#define KEEL_BOOT_TOKEN_MAX_SLOT_ID 15u
 
 typedef struct
 {
@@ -131,6 +133,31 @@ bool keel_boot_handoff_decode_raw(const uint8_t *buf, size_t buf_cap, keel_boot_
  * @brief Compute raw 32-bit CRC32 used by handoff packets (IEEE 802.3 polynomial).
  */
 uint32_t keel_boot_handoff_crc32_raw(const uint8_t *buf, uint16_t wire_size);
+
+/**
+ * @brief Hardware-agnostic slot & Cortex-M vector-table view for shared slot validation.
+ */
+typedef struct
+{
+    uint32_t slot_origin;
+    uint32_t slot_size;
+    uint32_t vtor_align;
+    uint32_t fw_info_offset;
+    uint32_t ram_origin;
+    uint32_t ram_end;
+    uint16_t expected_fw_id;
+    uint32_t initial_sp;
+    uint32_t reset_handler;
+    const uint8_t *fw_info_raw;
+    size_t fw_info_cap;
+} keel_boot_slot_view_t;
+
+/**
+ * @brief Validate a slot's alignment, initial SP, Thumb reset handler, and fixed-offset fw_info.
+ *
+ * Shared by Cortex-M BSPs and host_sim so host tests exercise the exact same validation logic.
+ */
+bool keel_boot_slot_validate(const keel_boot_slot_view_t *view, keel_fw_info_t *out_info);
 
 /**
  * @brief Pack a Tier-1 persistent backup token into a 32-bit word (pair with ~raw).

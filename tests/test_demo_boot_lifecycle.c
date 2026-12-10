@@ -130,7 +130,7 @@ static void test_standby_fast_wakeup_with_poisoned_sram(void)
     };
 
     host_sim_retention_reset_all();
-    install_slot(TEST_SLOT_ID_APP_B, 3u, "app2", 0x08022000u);
+    install_slot(TEST_SLOT_ID_APP_B, KEEL_FW_ID_APP, "demo_app", 0x08022000u);
 
     /* App2 writes Tier-1 token before entering Standby; Standby poisons all SRAM with 0xA5 */
     TEST_ASSERT(keel_boot_token_write(&wake_tok) == KEEL_OK);
@@ -297,6 +297,90 @@ static void test_corrupt_primary_slot_triggers_fatal(void)
     TEST_ASSERT(g_trap.last_ev.err == KEEL_ERR_FAIL);
 }
 
+static void test_shared_slot_validation_vectors_and_bounds(void)
+{
+    keel_fw_info_t info;
+
+    host_sim_retention_reset_all();
+    install_slot(TEST_SLOT_ID_APP_A, KEEL_FW_ID_APP, "demo_app", 0x08004000u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_OK);
+
+    /* 1. Misaligned initial_sp (not 8-byte aligned) must fail */
+    host_sim_set_slot_vectors(TEST_SLOT_ID_APP_A, 0x20001004u, 0x08004201u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_ERR_FAIL);
+
+    /* 2. Out-of-RAM initial_sp must fail */
+    host_sim_set_slot_vectors(TEST_SLOT_ID_APP_A, 0x20020000u, 0x08004201u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_ERR_FAIL);
+
+    /* 3. reset_handler missing Thumb bit (bit 0 == 0) must fail */
+    host_sim_set_slot_vectors(TEST_SLOT_ID_APP_A, 0x20001000u, 0x08004200u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_ERR_FAIL);
+
+    /* 4. reset_handler outside slot bounds must fail */
+    host_sim_set_slot_vectors(TEST_SLOT_ID_APP_A, 0x20001000u, 0x08022201u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_ERR_FAIL);
+
+    /* 5. Wrong image_origin in fw_info must fail */
+    install_slot(TEST_SLOT_ID_APP_A, KEEL_FW_ID_APP, "demo_app", 0x08022000u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_ERR_FAIL);
+
+    /* 6. Wrong fw_id for slot must fail */
+    install_slot(TEST_SLOT_ID_APP_A, 99u, "wrong_app", 0x08004000u);
+    TEST_ASSERT(keel_boot_slot_inspect(TEST_SLOT_ID_APP_A, &info) == KEEL_ERR_FAIL);
+
+    /* 7. Unknown slot_id returns KEEL_ERR_NOT_FOUND */
+    TEST_ASSERT(keel_boot_slot_inspect(9u, &info) == KEEL_ERR_NOT_FOUND);
+}
+
+static void test_reboot_to_dfu_and_invalid_slot_id(void)
+{
+    keel_boot_handoff_t handoff;
+    keel_boot_token_t tok;
+    uint32_t inherited_cause = 0u;
+    uint32_t inherited_raw = 0u;
+
+    /* 1. Valid DFU reboot writes consistent Tier-1 token + Tier-2 handoff */
+    host_sim_retention_reset_all();
+    g_trap.trap_hits = 0u;
+    host_sim_set_boot_trap(boot_test_trap_cb, &g_trap);
+    if (setjmp(g_trap.env) == 0)
+    {
+        keel_boot_reboot_to(0u, KEEL_BOOT_CMD_DFU, 0xCAFEBABEu);
+        TEST_ASSERT(false);
+    }
+    TEST_ASSERT(g_trap.trap_hits == 1u);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_REBOOT);
+    TEST_ASSERT(g_trap.last_ev.cmd == KEEL_BOOT_CMD_DFU);
+    TEST_ASSERT(keel_boot_handoff_read(&handoff) == KEEL_OK);
+    TEST_ASSERT(handoff.req_cmd == (uint16_t)KEEL_BOOT_CMD_DFU);
+    TEST_ASSERT(handoff.cmd_arg == 0xCAFEBABEu);
+    TEST_ASSERT(keel_boot_token_read(&tok));
+    TEST_ASSERT(tok.mode == (uint8_t)KEEL_BOOT_TOKEN_MODE_DFU);
+    TEST_ASSERT(tok.target_slot_id == 0u);
+
+    /* 2. Out-of-range slot_id (> 15) must trigger fatal instead of silently truncating to 0 */
+    g_trap.trap_hits = 0u;
+    host_sim_set_boot_trap(boot_test_trap_cb, &g_trap);
+    if (setjmp(g_trap.env) == 0)
+    {
+        keel_boot_reboot_to(16u, KEEL_BOOT_CMD_BOOT_TARGET, 0u);
+        TEST_ASSERT(false);
+    }
+    TEST_ASSERT(g_trap.trap_hits == 1u);
+    TEST_ASSERT(g_trap.last_ev.kind == HOST_BOOT_TRAP_FATAL);
+    TEST_ASSERT(g_trap.last_ev.err == KEEL_ERR_INVALID_ARG);
+
+    /* 3. keel_boot_inherit_reset() consumes handed-off flag exactly once */
+    host_sim_retention_reset_all();
+    host_sim_trigger_reset(KEEL_RESET_PIN);
+    run_boot_once();
+    TEST_ASSERT(keel_boot_inherit_reset(&inherited_cause, &inherited_raw));
+    TEST_ASSERT((inherited_cause & KEEL_RESET_PIN) != 0u);
+    TEST_ASSERT((inherited_raw & KEEL_RESET_PIN) != 0u);
+    TEST_ASSERT(!keel_boot_inherit_reset(&inherited_cause, &inherited_raw));
+}
+
 int main(void)
 {
     test_cold_por_handoff();
@@ -308,6 +392,8 @@ int main(void)
     test_forbid_boot_self_jump();
     test_reset_epoch_latch_and_idempotency();
     test_corrupt_primary_slot_triggers_fatal();
+    test_shared_slot_validation_vectors_and_bounds();
+    test_reboot_to_dfu_and_invalid_slot_id();
     (void)printf("Demo boot lifecycle tests passed.\n");
     return 0;
 }

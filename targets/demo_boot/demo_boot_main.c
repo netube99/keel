@@ -56,8 +56,10 @@ int keel_target_run(uint32_t max_cycles)
 {
     uint32_t reset_raw = 0u;
     uint32_t reset_cause = keel_boot_hw_reset_cause(&reset_raw);
+#if BOOT_FEAT_FAST_WAKEUP || BOOT_FEAT_MULTI_SLOT || BOOT_FEAT_ROLLBACK
     keel_boot_token_t tok = {0u, 0u, 0u, 0u};
     bool has_tok = keel_boot_token_read(&tok);
+#endif
     keel_fw_info_t slot_info;
     uint16_t target_slot_id = DEMO_BOOT_PRIMARY_SLOT_ID;
     uint16_t next_attempts = 0u;

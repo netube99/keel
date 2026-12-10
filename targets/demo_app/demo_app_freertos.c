@@ -29,7 +29,7 @@
 #ifdef KEEL_FREERTOS_PORT_POSIX
 #define DEMO_APP_TASK_STACK_WORDS 256u
 #else
-#define DEMO_APP_TASK_STACK_WORDS 128u
+#define DEMO_APP_TASK_STACK_WORDS 192u
 #endif
 
 typedef struct

@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -343,15 +344,47 @@ def preset_skip_reason(preset: PresetInfo) -> str | None:
     return None
 
 
-def find_primary_host_preset(presets: list[PresetInfo]) -> PresetInfo | None:
+VALID_SCOPES = ("all", "keel", "product")
+
+
+def is_demo_preset(preset: PresetInfo) -> bool:
+    """Return True if a preset exercises keel's built-in demo_* reference exemplars."""
+    return (
+        preset.target.startswith("demo_")
+        or preset.board.startswith("demo_")
+        or preset.name.startswith("demo_")
+        or "_demo" in preset.name
+    )
+
+
+def preset_in_scope(preset: PresetInfo, scope: str) -> bool:
+    if scope == "all":
+        return True
+    is_demo = is_demo_preset(preset)
+    if scope == "keel":
+        return is_demo
+    if scope == "product":
+        return not is_demo
+    raise ValueError(f"Unsupported scope '{scope}'. Expected one of {VALID_SCOPES}")
+
+
+def filter_presets_by_scope(presets: list[PresetInfo], scope: str) -> list[PresetInfo]:
+    return [p for p in presets if preset_in_scope(p, scope)]
+
+
+def find_primary_host_preset(
+    presets: list[PresetInfo], scope: str = "all"
+) -> PresetInfo | None:
+    scoped = filter_presets_by_scope(presets, scope)
     eligible_host = [
         p
-        for p in presets
+        for p in scoped
         if p.board == "host_sim"
         and p.sanitizer == "none"
         and preset_skip_reason(p) is None
     ]
-    for preferred in ("host_sim", "host_sim_demo"):
+    preferred_names = ("host_sim", "host_sim_app", "host_sim_demo")
+    for preferred in preferred_names:
         for p in eligible_host:
             if p.name == preferred:
                 return p
@@ -724,6 +757,31 @@ def _get_cross_tidy_extra_args(compiler_prog: str) -> list[str]:
     return args
 
 
+GCC_ONLY_TIDY_STRIP_FLAGS = ("-fanalyzer", "-Wno-analyzer-infinite-loop")
+
+
+def _prepare_tidy_db_dir(build_dir: Path) -> Path:
+    cc_db = build_dir / "compile_commands.json"
+    text = cc_db.read_text(encoding="utf-8")
+    if not any(flag in text for flag in GCC_ONLY_TIDY_STRIP_FLAGS):
+        return build_dir
+    entries = json.loads(text)
+    for item in entries:
+        if "command" in item and isinstance(item["command"], str):
+            cmd = item["command"]
+            for flag in GCC_ONLY_TIDY_STRIP_FLAGS:
+                cmd = re.sub(rf"(?:^|\s){re.escape(flag)}(?=\s|$)", "", cmd)
+            item["command"] = cmd
+        if "arguments" in item and isinstance(item["arguments"], list):
+            item["arguments"] = [
+                a for a in item["arguments"] if a not in GCC_ONLY_TIDY_STRIP_FLAGS
+            ]
+    tidy_dir = build_dir / ".tidy_db"
+    tidy_dir.mkdir(parents=True, exist_ok=True)
+    (tidy_dir / "compile_commands.json").write_text(json.dumps(entries, indent=2), encoding="utf-8")
+    return tidy_dir
+
+
 def _tidy_one(
     clang_tidy: str,
     build_dir: Path,
@@ -759,6 +817,7 @@ def run_lint(
     strict: bool = False,
     preset_name: str | None = None,
     jobs: int = 0,
+    scope: str = "all",
 ) -> int:
     arch_rc = check_arch_boundaries()
     if arch_rc != 0:
@@ -788,13 +847,20 @@ def run_lint(
             return 1
         selected.append((preset, build_dir if build_dir is not None else preset.binary_dir))
     else:
-        primary = find_primary_host_preset(presets)
-        if primary is None:
-            print("ERROR: no eligible host_sim preset found", file=sys.stderr)
-            return 1
-        ordered = [primary] + [
-            p for p in presets if p.name != primary.name and p.sanitizer == "none"
+        scoped_presets = [
+            p for p in filter_presets_by_scope(presets, scope) if p.sanitizer == "none"
         ]
+        if not scoped_presets:
+            if strict:
+                print(f"[lint] ERROR (strict): no presets matched scope='{scope}'", file=sys.stderr)
+                return 1
+            print(f"[lint] SKIP: no presets matched scope='{scope}'")
+            return 0
+        primary = find_primary_host_preset(presets, scope=scope)
+        if primary is not None:
+            ordered = [primary] + [p for p in scoped_presets if p.name != primary.name]
+        else:
+            ordered = scoped_presets
         for preset in ordered:
             reason = preset_skip_reason(preset)
             if reason is not None:
@@ -808,13 +874,13 @@ def run_lint(
                 continue
             p_dir = (
                 build_dir
-                if (build_dir is not None and preset.name == primary.name)
+                if (build_dir is not None and primary is not None and preset.name == primary.name)
                 else preset.binary_dir
             )
             selected.append((preset, p_dir))
 
     self_prefixes = tuple(f"{d}/" for d in SELF_DIRS)
-    seen_keys: set[tuple[str, str, str, Path]] = set()
+    seen_keys: set[tuple[str, str, str, str, str, str, Path]] = set()
     tasks: list[tuple[str, Path, Path, list[str]]] = []
     counts_by_preset: dict[str, int] = {}
 
@@ -822,6 +888,7 @@ def run_lint(
         cc_db = ensure_compile_commands(p_dir, preset.name)
         if cc_db is None:
             return 1
+        tidy_db_dir = _prepare_tidy_db_dir(p_dir)
         cross_compiler = (
             _required_toolchain_program(preset.toolchain_file)
             if preset.toolchain_file is not None
@@ -835,11 +902,19 @@ def run_lint(
         c_files = c_files_from_compile_db(cc_db, include_prefixes=self_prefixes)
         preset_count = 0
         for c_file in c_files:
-            dedup_key = (compiler_key, preset.osal_backend, slot_mode, c_file)
+            dedup_key = (
+                compiler_key,
+                preset.board,
+                preset.target,
+                preset.osal_backend,
+                preset.diag_backend,
+                slot_mode,
+                c_file,
+            )
             if dedup_key in seen_keys:
                 continue
             seen_keys.add(dedup_key)
-            tasks.append((preset.name, p_dir, c_file, extra_args))
+            tasks.append((preset.name, tidy_db_dir, c_file, extra_args))
             preset_count += 1
         if preset_count > 0:
             counts_by_preset[preset.name] = preset_count
@@ -946,13 +1021,823 @@ def run_stack_report(build_dir: Path | None, preset_name: str | None, top_n: int
     return 0
 
 
-def run_ci(strict: bool = False, jobs: int = 0) -> int:
+LD_ASSIGN_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(0x[0-9a-fA-F]+|\d+)\s*;")
+LD_FLASH_ORIGIN_RE = re.compile(r"FLASH\s*\([^)]*\)\s*:\s*ORIGIN\s*=\s*(0x[0-9a-fA-F]+|\d+)")
+READELF_SEC_RE = re.compile(
+    r"^\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+([0-9a-fA-F]+)\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)"
+)
+NM_SYM_RE = re.compile(r"^\s*(?:[0-9a-fA-F]+)?\s+([A-Za-z\?])\s+(\S+)\s*$")
+OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:")
+OBJDUMP_CALL_RE = re.compile(r"\b(?:bl|blx|b|b\.w|b\.n)\s+[0-9a-fA-F]+\s+<([^+>]+)>")
+
+HARDFAULT_MSP_HEADROOM_BYTES = 256
+HARDFAULT_MAX_CHAIN_BYTES = 192
+EMBEDDED_TASK_STACK_BUDGET_BYTES = 768
+EMBEDDED_TASK_CONTEXT_RESERVE_BYTES = 128
+
+FORBIDDEN_HEAP_SYMBOLS = frozenset(
+    {"malloc", "calloc", "realloc", "free", "_malloc_r", "_calloc_r", "_realloc_r", "_free_r"}
+)
+
+
+def parse_memory_regions_ld(text: str) -> dict[str, int]:
+    values: dict[str, int] = {}
+    for line in text.splitlines():
+        m = LD_ASSIGN_RE.match(line)
+        if m:
+            values[m.group(1)] = int(m.group(2), 0)
+    m_flash = LD_FLASH_ORIGIN_RE.search(text)
+    if m_flash:
+        values["FLASH_ORIGIN"] = int(m_flash.group(1), 0)
+    return values
+
+
+def parse_readelf_sections(text: str) -> dict[str, tuple[int, int]]:
+    sections: dict[str, tuple[int, int]] = {}
+    for line in text.splitlines():
+        m = READELF_SEC_RE.match(line)
+        if m:
+            sections[m.group(1)] = (int(m.group(2), 16), int(m.group(3), 16))
+    return sections
+
+
+def parse_nm_symbols(text: str) -> dict[str, str]:
+    symbols: dict[str, str] = {}
+    for line in text.splitlines():
+        m = NM_SYM_RE.match(line)
+        if m:
+            sym_type, sym_name = m.group(1), m.group(2)
+            # Prefer strong global definition if multiple entries exist.
+            if sym_name not in symbols or sym_type == "T":
+                symbols[sym_name] = sym_type
+    return symbols
+
+
+def parse_objdump_call_graph(text: str) -> dict[str, set[str]]:
+    graph: dict[str, set[str]] = {}
+    current_func: str | None = None
+    for line in text.splitlines():
+        m_fn = OBJDUMP_FUNC_RE.match(line)
+        if m_fn:
+            current_func = m_fn.group(1)
+            graph.setdefault(current_func, set())
+            continue
+        if current_func is not None:
+            m_call = OBJDUMP_CALL_RE.search(line)
+            if m_call:
+                callee = m_call.group(1)
+                if callee != current_func:
+                    graph[current_func].add(callee)
+    return graph
+
+
+def _normalize_su_func_name(func_name: str) -> str:
+    return re.sub(r"\.(?:constprop|isra|part)(?:\.\d+)?$", "", func_name)
+
+
+def compute_call_graph_max_stack(
+    root: str,
+    frame_sizes: dict[str, int],
+    call_graph: dict[str, set[str]],
+) -> int:
+    memo: dict[str, int] = {}
+
+    def _dfs(fn: str, visiting: set[str]) -> int:
+        if fn in memo:
+            return memo[fn]
+        if fn in visiting:
+            return 0
+        visiting.add(fn)
+        own = frame_sizes.get(fn, frame_sizes.get(_normalize_su_func_name(fn), 0))
+        max_child = 0
+        for callee in call_graph.get(fn, ()):
+            child_cost = _dfs(callee, visiting)
+            if child_cost > max_child:
+                max_child = child_cost
+        visiting.remove(fn)
+        total = own + max_child
+        memo[fn] = total
+        return total
+
+    return _dfs(root, set())
+
+
+def _collect_su_records(build_dir: Path) -> list[tuple[str, int, str, str]]:
+    records: list[tuple[str, int, str, str]] = []
+    for su_path in sorted(build_dir.rglob("*.su")):
+        for line in su_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = SU_LINE_RE.match(line.strip())
+            if not m:
+                continue
+            src, lineno, _col, func, size_s, kind = m.groups()
+            records.append((func, int(size_s), kind, f"{Path(src).name}:{lineno} {func}"))
+    return records
+
+
+def _tool_prefix_from_compiler(compiler_prog: str) -> str:
+    for suffix in ("gcc", "clang"):
+        if compiler_prog.endswith(suffix):
+            return compiler_prog[: -len(suffix)]
+    return ""
+
+
+def verify_embedded_artifacts(preset: PresetInfo) -> int:
+    if preset.toolchain_file is None:
+        return 0
+    compiler = _required_toolchain_program(preset.toolchain_file)
+    if compiler is None:
+        return 0
+    prefix = _tool_prefix_from_compiler(compiler)
+    readelf = shutil.which(f"{prefix}readelf") or shutil.which("readelf")
+    nm_tool = shutil.which(f"{prefix}nm") or shutil.which("nm")
+    objdump = shutil.which(f"{prefix}objdump") or shutil.which("objdump")
+    if not readelf or not nm_tool or not objdump:
+        print(
+            f"[verify-elf] ERROR: binutils ({prefix}readelf/nm/objdump) not found",
+            file=sys.stderr,
+        )
+        return 1
+
+    elf_path = preset.binary_dir / f"{preset.board}_rev{preset.board_rev}_{preset.target}.elf"
+    ld_path = preset.binary_dir / "generated" / "keel_memory_regions.ld"
+    if not elf_path.exists() or not ld_path.exists():
+        print(
+            f"[verify-elf] ERROR: missing ELF or memory_regions.ld for {preset.name}",
+            file=sys.stderr,
+        )
+        return 1
+
+    ld_vals = parse_memory_regions_ld(ld_path.read_text(encoding="utf-8", errors="replace"))
+    sec_out = subprocess.check_output([readelf, "-S", "-W", str(elf_path)], text=True)
+    sections = parse_readelf_sections(sec_out)
+    nm_out = subprocess.check_output([nm_tool, "-n", str(elf_path)], text=True)
+    symbols = parse_nm_symbols(nm_out)
+
+    errors: list[str] = []
+
+    # 1. Fixed-offset .fw_info and top-of-SRAM retained section invariants
+    if "FLASH_ORIGIN" in ld_vals and "_keel_fw_info_offset" in ld_vals:
+        expected_fw_addr = ld_vals["FLASH_ORIGIN"] + ld_vals["_keel_fw_info_offset"]
+        fw_sec = sections.get(".fw_info")
+        if fw_sec is None:
+            errors.append("missing .fw_info section")
+        else:
+            fw_addr, fw_size = fw_sec
+            if fw_addr != expected_fw_addr:
+                errors.append(
+                    f".fw_info VMA 0x{fw_addr:08x} != expected 0x{expected_fw_addr:08x}"
+                )
+            if fw_size < 128:
+                errors.append(f".fw_info size {fw_size} B < 128 B")
+
+    fault_sec = sections.get(".ram_fault")
+    if fault_sec is None:
+        errors.append("missing .ram_fault section")
+    else:
+        fault_addr, fault_size = fault_sec
+        exp_fault_addr = ld_vals.get("_keel_fault_ram_origin", fault_addr)
+        exp_fault_size = ld_vals.get("_keel_fault_ram_size", 64)
+        if fault_addr != exp_fault_addr or (fault_addr % 32) != 0:
+            errors.append(
+                f".ram_fault VMA 0x{fault_addr:08x} invalid (expected 0x{exp_fault_addr:08x}, 32B aligned)"
+            )
+        if fault_size == 0 or fault_size > exp_fault_size:
+            errors.append(f".ram_fault size {fault_size} B out of bounds (max {exp_fault_size} B)")
+
+    handoff_cfg_size = ld_vals.get("_keel_handoff_ram_size", 0)
+    if handoff_cfg_size > 0:
+        handoff_sec = sections.get(".ram_handoff")
+        if handoff_sec is None:
+            errors.append("missing .ram_handoff section in multi-firmware build")
+        else:
+            h_addr, h_size = handoff_sec
+            exp_h_addr = ld_vals.get("_keel_handoff_ram_origin", h_addr)
+            if h_addr != exp_h_addr or (h_addr % 32) != 0:
+                errors.append(
+                    f".ram_handoff VMA 0x{h_addr:08x} invalid (expected 0x{exp_h_addr:08x}, 32B aligned)"
+                )
+            if h_size == 0 or h_size > handoff_cfg_size:
+                errors.append(
+                    f".ram_handoff size {h_size} B out of bounds (max {handoff_cfg_size} B)"
+                )
+
+    # 2. Link-time symbol, weak-override, LOG_LEVEL=NONE, and zero-heap invariants
+    is_arm_cortex_m = compiler.startswith("arm-") or ("cortex_m_hardfault_save" in symbols)
+    if is_arm_cortex_m:
+        for req_isr in ("HardFault_Handler", "SysTick_Handler"):
+            if symbols.get(req_isr) != "T":
+                errors.append(
+                    f"{req_isr} must be strong 'T' symbol (got {symbols.get(req_isr)!r})"
+                )
+        if preset.osal_backend == "freertos":
+            for rtos_isr in ("SVC_Handler", "PendSV_Handler"):
+                if symbols.get(rtos_isr) != "T":
+                    errors.append(
+                        f"{rtos_isr} must be strong 'T' in FreeRTOS build "
+                        f"(got {symbols.get(rtos_isr)!r})"
+                    )
+    if preset.memory_slot != "standalone":
+        for boot_sym in ("keel_boot_handoff_read", "keel_boot_slot_inspect"):
+            if boot_sym in symbols and symbols[boot_sym] != "T":
+                errors.append(
+                    f"{boot_sym} unexpectedly weak ({symbols[boot_sym]}) in multi-firmware build"
+                )
+
+    target_log_level = _target_default_var(preset.target, "KEEL_TARGET_LOG_LEVEL", "").upper()
+    if target_log_level == "NONE":
+        if "keel_log_printf" in symbols:
+            errors.append("keel_log_printf leaked into ELF despite KEEL_TARGET_LOG_LEVEL=NONE")
+
+    linked_heap = sorted(FORBIDDEN_HEAP_SYMBOLS.intersection(symbols))
+    if linked_heap:
+        errors.append(f"forbidden dynamic heap symbols linked: {', '.join(linked_heap)}")
+
+    # 3. Single-function .su gate + static call-graph worst-case stack gate
+    su_records = _collect_su_records(preset.binary_dir)
+    if not su_records:
+        errors.append("no .su stack-usage files found")
+    else:
+        limit_str = _target_default_var(preset.target, "KEEL_TARGET_STACK_LIMIT", "320")
+        single_limit = int(limit_str, 0)
+        frame_sizes: dict[str, int] = {}
+        for func, size, kind, loc in su_records:
+            if "dynamic" in kind:
+                errors.append(f"unbounded dynamic stack frame in {loc} ({kind})")
+            if size > single_limit:
+                errors.append(f"stack frame {size} B > {single_limit} B limit in {loc}")
+            norm = _normalize_su_func_name(func)
+            frame_sizes[func] = max(frame_sizes.get(func, 0), size)
+            frame_sizes[norm] = max(frame_sizes.get(norm, 0), size)
+
+        disasm = subprocess.check_output([objdump, "-d", str(elf_path)], text=True)
+        call_graph = parse_objdump_call_graph(disasm)
+
+        if "cortex_m_hardfault_save" in call_graph:
+            hf_stack = compute_call_graph_max_stack(
+                "cortex_m_hardfault_save", frame_sizes, call_graph
+            )
+            if hf_stack > HARDFAULT_MAX_CHAIN_BYTES:
+                errors.append(
+                    f"cortex_m_hardfault_save call-chain stack {hf_stack} B > "
+                    f"{HARDFAULT_MAX_CHAIN_BYTES} B (MSP headroom={HARDFAULT_MSP_HEADROOM_BYTES} B)"
+                )
+
+        if preset.osal_backend == "freertos":
+            # Account for indirect log sink callback when keel_log_printf is reachable from a task.
+            max_sink_chain = 0
+            for fn in call_graph:
+                if fn.endswith("_sink"):
+                    max_sink_chain = max(
+                        max_sink_chain,
+                        compute_call_graph_max_stack(fn, frame_sizes, call_graph),
+                    )
+            if "keel_log_printf" in call_graph and max_sink_chain > 0:
+                frame_sizes["keel_log_printf"] = (
+                    frame_sizes.get("keel_log_printf", 0) + max_sink_chain
+                )
+
+            task_budget_str = _target_default_var(
+                preset.target,
+                "KEEL_TARGET_TASK_STACK_LIMIT",
+                str(EMBEDDED_TASK_STACK_BUDGET_BYTES),
+            )
+            task_budget = int(task_budget_str, 0)
+            max_task_stack = max(0, task_budget - EMBEDDED_TASK_CONTEXT_RESERVE_BYTES)
+            for fn in sorted(call_graph):
+                if fn.endswith("_task_fn"):
+                    task_stack = compute_call_graph_max_stack(fn, frame_sizes, call_graph)
+                    if task_stack > max_task_stack:
+                        errors.append(
+                            f"FreeRTOS task {fn} call-chain stack {task_stack} B > "
+                            f"{max_task_stack} B (budget={task_budget} B)"
+                        )
+
+    if errors:
+        print(f"[verify-elf] FAILED ({preset.name}):", file=sys.stderr)
+        for e in errors:
+            print(f"  - {e}", file=sys.stderr)
+        return 1
+
+    print(
+        f"[verify-elf] OK ({preset.name}: .fw_info, retained RAM, strong ISRs, "
+        f"no-heap, {len(su_records)} .su & call-graph stack checks)"
+    )
+    return 0
+
+
+def verify_noheap_link_rejection(strict: bool = False) -> int:
+    """Negative test: verify keel_newlib_noheap rejects direct malloc() at link time."""
+    arm_gcc = shutil.which("arm-none-eabi-gcc")
+    if not arm_gcc:
+        if strict:
+            print("[noheap-neg] ERROR (strict): arm-none-eabi-gcc not found", file=sys.stderr)
+            return 1
+        print("[noheap-neg] SKIP: arm-none-eabi-gcc not found")
+        return 0
+
+    with tempfile.TemporaryDirectory(prefix="keel_noheap_") as tmp:
+        tmp_dir = Path(tmp)
+        probe_c = tmp_dir / "probe_malloc.c"
+        probe_c.write_text(
+            "#include <stdlib.h>\n"
+            "#include \"bsp/keel_bsp.h\"\n"
+            "KEEL_NORETURN void keel_bsp_fatal(keel_err_t err) { (void)err; for (;;) {} }\n"
+            "int main(void) { void *p = malloc(16u); return (p != NULL) ? 0 : 1; }\n",
+            encoding="utf-8",
+        )
+        out_elf = tmp_dir / "probe.elf"
+        cmd = [
+            arm_gcc,
+            "-mcpu=cortex-m0plus",
+            "-mthumb",
+            "-std=c17",
+            "--specs=nano.specs",
+            f"-I{ROOT_DIR}",
+            "-Wl,--wrap=malloc",
+            "-Wl,--wrap=calloc",
+            "-Wl,--wrap=realloc",
+            "-Wl,--wrap=free",
+            str(probe_c),
+            str(ROOT_DIR / "bsp" / "mcu" / "common" / "newlib_noheap_syscalls.c"),
+            "-o",
+            str(out_elf),
+        ]
+        res = subprocess.run(
+            cmd, cwd=ROOT_DIR, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        if res.returncode == 0 or "__wrap_malloc" not in res.stderr:
+            print(
+                "[noheap-neg] FAILED: expected link failure referencing __wrap_malloc",
+                file=sys.stderr,
+            )
+            if res.stderr:
+                sys.stderr.write(res.stderr)
+            return 1
+
+    print("[noheap-neg] OK (direct malloc() rejected at link time via --wrap=malloc)")
+    return 0
+
+
+def verify_cortex_m_variants(strict: bool = False) -> int:
+    """Compile-check Cortex-M3+/M7/Cache/MPU/DWT branches in bsp/mcu/common/."""
+    arm_gcc = shutil.which("arm-none-eabi-gcc")
+    if not arm_gcc:
+        if strict:
+            print("[cm7-check] ERROR (strict): arm-none-eabi-gcc not found", file=sys.stderr)
+            return 1
+        print("[cm7-check] SKIP: arm-none-eabi-gcc not found")
+        return 0
+
+    mock_cmsis = """\
+#ifndef MOCK_CMSIS_CM7_H
+#define MOCK_CMSIS_CM7_H
+#include <stdint.h>
+#define __CORTEX_M       7U
+#define __MPU_PRESENT    1U
+#define __DCACHE_PRESENT 1U
+#define __ICACHE_PRESENT 1U
+#define __VTOR_PRESENT   1U
+#define SysTick_CTRL_ENABLE_Msk    (1UL << 0U)
+#define SysTick_CTRL_COUNTFLAG_Msk (1UL << 16U)
+#define SCB_ICSR_PENDSTCLR_Msk     (1UL << 25U)
+#define SCB_ICSR_PENDSVCLR_Msk     (1UL << 27U)
+#define SCnSCB_ICTR_INTLINESNUM_Msk 0xFUL
+#define CoreDebug_DEMCR_TRCENA_Msk (1UL << 24U)
+#define DWT_CTRL_CYCCNTENA_Msk     (1UL << 0U)
+typedef struct { volatile uint32_t CTRL; volatile uint32_t LOAD; volatile uint32_t VAL; } mock_systick_t;
+typedef struct {
+    volatile uint32_t ICSR; volatile uint32_t VTOR; volatile uint32_t CFSR;
+    volatile uint32_t HFSR; volatile uint32_t MMFAR; volatile uint32_t BFAR;
+} mock_scb_t;
+typedef struct { volatile uint32_t ICTR; } mock_scnscb_t;
+typedef struct { volatile uint32_t ICER[16]; volatile uint32_t ICPR[16]; } mock_nvic_t;
+typedef struct { volatile uint32_t CTRL; } mock_mpu_t;
+typedef struct { volatile uint32_t DEMCR; } mock_coredebug_t;
+typedef struct { volatile uint32_t CTRL; volatile uint32_t CYCCNT; volatile uint32_t LAR; } mock_dwt_t;
+extern mock_systick_t g_mock_systick;
+extern mock_scb_t g_mock_scb;
+extern mock_scnscb_t g_mock_scnscb;
+extern mock_nvic_t g_mock_nvic;
+extern mock_mpu_t g_mock_mpu;
+extern mock_coredebug_t g_mock_coredebug;
+extern mock_dwt_t g_mock_dwt;
+#define SysTick   (&g_mock_systick)
+#define SCB       (&g_mock_scb)
+#define SCnSCB    (&g_mock_scnscb)
+#define NVIC      (&g_mock_nvic)
+#define MPU       (&g_mock_mpu)
+#define CoreDebug (&g_mock_coredebug)
+#define DWT       (&g_mock_dwt)
+static inline uint32_t __get_PRIMASK(void) { return 0u; }
+static inline void __set_PRIMASK(uint32_t v) { (void)v; }
+static inline void __disable_irq(void) {}
+static inline void __set_BASEPRI(uint32_t v) { (void)v; }
+static inline void __set_FAULTMASK(uint32_t v) { (void)v; }
+static inline void __set_CONTROL(uint32_t v) { (void)v; }
+static inline uint32_t __get_MSP(void) { return 0x20001000u; }
+static inline void __DSB(void) {}
+static inline void __ISB(void) {}
+static inline void __WFI(void) {}
+static inline uint32_t SysTick_Config(uint32_t ticks) { return (ticks == 0u) ? 1u : 0u; }
+static inline void NVIC_SystemReset(void) { for (;;) {} }
+static inline void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize) { (void)addr; (void)dsize; }
+static inline void SCB_CleanInvalidateDCache(void) {}
+static inline void SCB_InvalidateICache(void) {}
+#endif
+"""
+
+    mock_mem_map = """\
+#ifndef KEEL_MEMORY_MAP_H
+#define KEEL_MEMORY_MAP_H
+#include <stdbool.h>
+#define KEEL_MEM_ACTIVE_SLOT_ID 2u
+#define KEEL_MEM_VTOR_ALIGN 0x100u
+#define KEEL_MEM_FW_INFO_OFFSET 0x100u
+#define KEEL_MEM_PHYS_RAM_ORIGIN 0x20000000u
+#define KEEL_MEM_USABLE_RAM_SIZE 0x00010000u
+#define KEEL_MEM_HANDOFF_RAM_SIZE 0x80u
+#define KEEL_MEM_LOOKUP_EXEC_SLOT(id, org, sz, fwid, found) \\
+    do { *(org) = 0x08004000u; *(sz) = 0x10000u; *(fwid) = 2u; *(found) = ((id) == 2u); } while (0)
+#endif
+"""
+
+    dwt_probe = """\
+#include "mock_cmsis_cm7.h"
+#include "cortex_m_dwt.h"
+uint32_t probe_dwt(uint32_t cpu_hz);
+uint32_t probe_dwt(uint32_t cpu_hz)
+{
+    cortex_m_dwt_init();
+    uint32_t start = cortex_m_dwt_cycles();
+    return cortex_m_dwt_elapsed_us(start, cpu_hz);
+}
+"""
+
+    with tempfile.TemporaryDirectory(prefix="keel_cm7_") as tmp:
+        tmp_dir = Path(tmp)
+        (tmp_dir / "mock_cmsis_cm7.h").write_text(mock_cmsis, encoding="utf-8")
+        (tmp_dir / "keel_memory_map.h").write_text(mock_mem_map, encoding="utf-8")
+        dwt_c = tmp_dir / "probe_dwt.c"
+        dwt_c.write_text(dwt_probe, encoding="utf-8")
+
+        cm_dir = ROOT_DIR / "bsp" / "mcu" / "common"
+        srcs = [
+            cm_dir / "cortex_m_osal.c",
+            cm_dir / "cortex_m_systick.c",
+            cm_dir / "cortex_m_fault.c",
+            cm_dir / "cortex_m_jump.c",
+            cm_dir / "cortex_m_boot.c",
+            dwt_c,
+        ]
+        base_flags = [
+            arm_gcc,
+            "-mcpu=cortex-m7",
+            "-mthumb",
+            "-Os",
+            "-std=c17",
+            "-Wall",
+            "-Wextra",
+            "-Wshadow",
+            "-Wundef",
+            "-Wconversion",
+            "-Wno-sign-conversion",
+            "-Werror",
+            "-DKEEL_CMSIS_HEADER=\"mock_cmsis_cm7.h\"",
+            f"-I{tmp_dir}",
+            f"-I{cm_dir}",
+            f"-I{ROOT_DIR}",
+            "-c",
+        ]
+        for src in srcs:
+            res = subprocess.run(
+                base_flags + [str(src), "-o", str(tmp_dir / f"{src.stem}.o")],
+                cwd=ROOT_DIR,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if res.returncode != 0:
+                print(f"[cm7-check] FAILED compiling {src.name}:", file=sys.stderr)
+                sys.stderr.write(res.stderr)
+                return 1
+
+    print("[cm7-check] OK (Cortex-M3+/M7 + MPU + D-Cache/I-Cache + DWT compile verified)")
+    return 0
+
+
+BOOT_FEAT_MACRO_RE = re.compile(
+    r"\bBOOT_FEAT_(?:MULTI_SLOT|FAST_WAKEUP|ROLLBACK)\b"
+)
+
+
+def discover_boot_feat_sources(scope: str = "all") -> list[Path]:
+    """Auto-discover target C sources using BOOT_FEAT_* flags within the selected scope."""
+    targets_root = ROOT_DIR / "targets"
+    if not targets_root.exists():
+        return []
+    found: list[Path] = []
+    for tdir in sorted(targets_root.iterdir()):
+        if not tdir.is_dir():
+            continue
+        is_demo = tdir.name.startswith("demo_")
+        if scope == "keel" and not is_demo:
+            continue
+        if scope == "product" and is_demo:
+            continue
+        for c_path in sorted(tdir.rglob("*.c")):
+            text = c_path.read_text(encoding="utf-8", errors="replace")
+            if BOOT_FEAT_MACRO_RE.search(text):
+                found.append(c_path)
+    return found
+
+
+def verify_boot_feat_matrix(scope: str = "all") -> int:
+    """Compile-check discovered BOOT_FEAT_* bootloader sources across feature combinations."""
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not cc:
+        print("[boot-matrix] SKIP: host C compiler not found")
+        return 0
+
+    srcs = discover_boot_feat_sources(scope=scope)
+    if not srcs:
+        print(f"[boot-matrix] SKIP: no BOOT_FEAT_* target sources in scope='{scope}'")
+        return 0
+
+    combos = [
+        (0, 0, 0),
+        (1, 0, 0),
+        (0, 1, 0),
+        (0, 0, 1),
+        (1, 1, 1),
+    ]
+    with tempfile.TemporaryDirectory(prefix="keel_boot_matrix_") as tmp:
+        tmp_dir = Path(tmp)
+        for src in srcs:
+            rel_src = src.relative_to(ROOT_DIR).as_posix()
+            for multi, fast, rollback in combos:
+                cmd = [
+                    cc,
+                    "-std=c17",
+                    "-Wall",
+                    "-Wextra",
+                    "-Wshadow",
+                    "-Wundef",
+                    "-Werror",
+                    f"-I{ROOT_DIR}",
+                    f"-DBOOT_FEAT_MULTI_SLOT={multi}",
+                    f"-DBOOT_FEAT_FAST_WAKEUP={fast}",
+                    f"-DBOOT_FEAT_ROLLBACK={rollback}",
+                    "-c",
+                    str(src),
+                    "-o",
+                    str(tmp_dir / f"{src.stem}_{multi}_{fast}_{rollback}.o"),
+                ]
+                res = subprocess.run(
+                    cmd, cwd=ROOT_DIR, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                )
+                if res.returncode != 0:
+                    print(
+                        f"[boot-matrix] FAILED for {rel_src} BOOT_FEAT=({multi},{fast},{rollback}):",
+                        file=sys.stderr,
+                    )
+                    sys.stderr.write(res.stderr)
+                    return 1
+
+    print(
+        f"[boot-matrix] OK ({len(srcs)} target(s) x {len(combos)} BOOT_FEAT_* combinations verified)"
+    )
+    return 0
+
+
+def run_selftest() -> int:
+    """Run Python unittest suite for tools/check.py itself."""
+    test_file = ROOT_DIR / "tests" / "test_check_tool.py"
+    if not test_file.exists():
+        print("[selftest] SKIP: tests/test_check_tool.py not found")
+        return 0
+    res = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"],
+        cwd=ROOT_DIR,
+    )
+    if res.returncode == 0:
+        print("[selftest] OK (tools/check.py unit tests passed)")
+    return res.returncode
+
+
+def _parse_gcov_file(gcov_path: Path) -> tuple[dict[int, int], int, int]:
+    """Parse a .gcov file into ({lineno: exec_count}, branches_taken, branches_total)."""
+    line_hits: dict[int, int] = {}
+    branches_taken = 0
+    branches_total = 0
+    for line in gcov_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("branch "):
+            branches_total += 1
+            if "taken " in line and "taken 0" not in line:
+                branches_taken += 1
+            continue
+        parts = line.split(":", 2)
+        if len(parts) < 3:
+            continue
+        cnt_s = parts[0].strip()
+        lineno_s = parts[1].strip()
+        if not lineno_s.isdigit():
+            continue
+        lineno = int(lineno_s)
+        if lineno == 0:
+            continue
+        if cnt_s in ("-", "====="):
+            continue
+        if cnt_s.startswith("#"):
+            line_hits[lineno] = 0
+        else:
+            digits = cnt_s.rstrip("*")
+            if digits.isdigit():
+                line_hits[lineno] = int(digits)
+    return line_hits, branches_taken, branches_total
+
+
+def discover_coverage_presets(
+    presets: list[PresetInfo], scope: str = "all"
+) -> list[PresetInfo]:
+    """Select eligible non-sanitizer host_sim presets for coverage, deduplicated by (target, osal)."""
+    selected: list[PresetInfo] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for p in filter_presets_by_scope(presets, scope):
+        if p.board != "host_sim" or p.sanitizer != "none":
+            continue
+        if preset_skip_reason(p) is not None:
+            continue
+        key = (p.target, p.osal_backend)
+        if key in seen_pairs:
+            continue
+        seen_pairs.add(key)
+        selected.append(p)
+    return selected
+
+
+def run_coverage(min_core_line_pct: float = 0.0, scope: str = "all") -> int:
+    """Build host_sim presets with --coverage, run ctest, and aggregate gcov line/branch stats."""
+    gcov = shutil.which("gcov")
+    if not gcov:
+        print("ERROR: gcov not found in PATH", file=sys.stderr)
+        return 1
+
+    cov_presets = discover_coverage_presets(discover_presets(), scope=scope)
+    if not cov_presets:
+        print(f"[coverage] SKIP: no eligible host_sim presets in scope='{scope}'")
+        return 0
+
+    cov_root = ROOT_DIR / "build" / "_coverage"
+    merged_lines: dict[str, dict[int, int]] = {}
+    merged_branches: dict[str, list[int]] = {}
+    tracked_prefixes = ("core/", "drivers/", "middleware/", "targets/", "bsp/rtos/")
+
+    for p in cov_presets:
+        pname = p.name
+        bdir = cov_root / pname
+        if bdir.exists():
+            for gcda in bdir.rglob("*.gcda"):
+                gcda.unlink()
+        cfg_cmd = [
+            "cmake",
+            "-S",
+            str(ROOT_DIR),
+            "-B",
+            str(bdir),
+            "-G",
+            "Ninja",
+            "-DBOARD=host_sim",
+            f"-DBOARD_REV={p.board_rev}",
+            "-DCMAKE_BUILD_TYPE=Debug",
+            f"-DKEEL_TARGET={p.target}",
+            f"-DKEEL_MEMORY_SLOT={p.memory_slot}",
+            f"-DKEEL_OSAL_BACKEND={p.osal_backend}",
+            "-DENABLE_COVERAGE=ON",
+            "-DENABLE_WERROR=ON",
+        ]
+        res = subprocess.run(cfg_cmd, cwd=ROOT_DIR, stdout=subprocess.DEVNULL)
+        if res.returncode != 0:
+            print(f"[coverage] ERROR: configure failed for {pname}", file=sys.stderr)
+            return res.returncode
+        res = subprocess.run(["cmake", "--build", str(bdir)], cwd=ROOT_DIR, stdout=subprocess.DEVNULL)
+        if res.returncode != 0:
+            print(f"[coverage] ERROR: build failed for {pname}", file=sys.stderr)
+            return res.returncode
+        res = subprocess.run(
+            ["ctest", "--test-dir", str(bdir), "--output-on-failure", "--timeout", "30"],
+            cwd=ROOT_DIR,
+            stdout=subprocess.DEVNULL,
+        )
+        if res.returncode != 0:
+            print(f"[coverage] ERROR: ctest failed for {pname}", file=sys.stderr)
+            return res.returncode
+
+        with tempfile.TemporaryDirectory(prefix="keel_gcov_") as gcov_tmp:
+            gcov_dir = Path(gcov_tmp)
+            for gcda in sorted(bdir.rglob("*.gcda")):
+                subprocess.run(
+                    [gcov, "-b", "-c", "-p", str(gcda)],
+                    cwd=gcov_dir,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            for gcov_file in sorted(gcov_dir.glob("*.gcov")):
+                first_line = gcov_file.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+                if not first_line or "Source:" not in first_line[0]:
+                    continue
+                raw_src = first_line[0].split("Source:", 1)[1].strip()
+                src_path = Path(raw_src)
+                if not src_path.is_absolute():
+                    src_path = (ROOT_DIR / src_path).resolve()
+                else:
+                    src_path = src_path.resolve()
+                try:
+                    rel = src_path.relative_to(ROOT_DIR.resolve()).as_posix()
+                except ValueError:
+                    continue
+                if not rel.startswith(tracked_prefixes) or not rel.endswith(".c"):
+                    continue
+                hits, b_taken, b_total = _parse_gcov_file(gcov_file)
+                file_map = merged_lines.setdefault(rel, {})
+                for ln, cnt in hits.items():
+                    file_map[ln] = max(file_map.get(ln, 0), cnt)
+                br = merged_branches.setdefault(rel, [0, 0])
+                if b_taken > br[0]:
+                    br[0] = b_taken
+                if b_total > br[1]:
+                    br[1] = b_total
+
+    total_cov = 0
+    total_exec = 0
+    core_cov = 0
+    core_exec = 0
+    preset_list_str = ", ".join(p.name for p in cov_presets)
+    print(f"[coverage] Unified host line & branch coverage (scope={scope}: {preset_list_str}):")
+    for rel in sorted(merged_lines):
+        fmap = merged_lines[rel]
+        exec_cnt = len(fmap)
+        cov_cnt = sum(1 for v in fmap.values() if v > 0)
+        pct = (100.0 * cov_cnt / exec_cnt) if exec_cnt else 100.0
+        b_taken, b_total = merged_branches.get(rel, [0, 0])
+        b_pct = (100.0 * b_taken / b_total) if b_total else 100.0
+        print(
+            f"  {rel:<40} lines: {cov_cnt:4d}/{exec_cnt:<4d} ({pct:5.1f}%)  "
+            f"branches: {b_taken:3d}/{b_total:<3d} ({b_pct:5.1f}%)"
+        )
+        total_cov += cov_cnt
+        total_exec += exec_cnt
+        if rel.startswith("core/"):
+            core_cov += cov_cnt
+            core_exec += exec_cnt
+
+    overall_pct = (100.0 * total_cov / total_exec) if total_exec else 0.0
+    core_pct = (100.0 * core_cov / core_exec) if core_exec else 0.0
+    print(
+        f"[coverage] TOTAL: {total_cov}/{total_exec} lines ({overall_pct:.1f}%) | "
+        f"core/: {core_cov}/{core_exec} lines ({core_pct:.1f}%)"
+    )
+
+    if min_core_line_pct > 0.0 and core_exec > 0 and core_pct < min_core_line_pct:
+        print(
+            f"[coverage] FAILED: core/ line coverage {core_pct:.1f}% < {min_core_line_pct:.1f}%",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def _presets_use_arm_gcc(presets: list[PresetInfo]) -> bool:
+    for p in presets:
+        if p.toolchain_file is not None:
+            prog = _required_toolchain_program(p.toolchain_file)
+            if prog == "arm-none-eabi-gcc":
+                return True
+    return False
+
+
+def run_ci(strict: bool = False, jobs: int = 0, scope: str = "all") -> int:
     rc = run_format(check_only=True)
     if rc != 0:
         return rc
 
+    if scope in ("all", "keel"):
+        rc = run_selftest()
+        if rc != 0:
+            return rc
+
+    scoped_presets = filter_presets_by_scope(discover_presets(), scope)
+    if not scoped_presets:
+        rc = check_arch_boundaries()
+        if rc != 0:
+            return rc
+        if strict:
+            print(f"[ci] ERROR (strict): no presets matched scope='{scope}'", file=sys.stderr)
+            return 1
+        print(f"[ci] OK (no presets matched scope='{scope}'; format & arch boundaries verified)")
+        return 0
+
     eligible_presets: list[PresetInfo] = []
-    for preset in discover_presets():
+    for preset in scoped_presets:
         reason = preset_skip_reason(preset)
         if reason is not None:
             if strict:
@@ -967,14 +1852,14 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
 
     # Refresh CMake configure first so compile_commands.json reflects latest .cmake edits before lint.
     for preset in eligible_presets:
-        res = subprocess.run(
-            ["cmake", "--preset", preset.name, "-DENABLE_WERROR=ON"],
-            cwd=ROOT_DIR,
-        )
+        cfg_cmd = ["cmake", "--preset", preset.name, "-DENABLE_WERROR=ON"]
+        if preset.sanitizer == "none":
+            cfg_cmd.append("-DENABLE_ANALYZER=ON")
+        res = subprocess.run(cfg_cmd, cwd=ROOT_DIR)
         if res.returncode != 0:
             return res.returncode
 
-    rc = run_lint(build_dir=None, werror=True, strict=strict, jobs=jobs)
+    rc = run_lint(build_dir=None, werror=True, strict=strict, jobs=jobs, scope=scope)
     if rc != 0:
         return rc
 
@@ -1004,6 +1889,34 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
                     return 1
                 if res.returncode != 0:
                     return res.returncode
+        else:
+            rc = verify_embedded_artifacts(preset)
+            if rc != 0:
+                return rc
+
+    arm_strict = strict and _presets_use_arm_gcc(scoped_presets)
+    extra_checks = []
+    if scope in ("all", "keel"):
+        extra_checks.extend(
+            [
+                lambda: verify_noheap_link_rejection(strict=arm_strict),
+                lambda: verify_cortex_m_variants(strict=arm_strict),
+            ]
+        )
+    elif _presets_use_arm_gcc(eligible_presets):
+        extra_checks.append(lambda: verify_noheap_link_rejection(strict=arm_strict))
+
+    extra_checks.extend(
+        [
+            lambda: verify_boot_feat_matrix(scope=scope),
+            lambda: run_coverage(min_core_line_pct=85.0, scope=scope),
+        ]
+    )
+
+    for extra_check in extra_checks:
+        rc = extra_check()
+        if rc != 0:
+            return rc
 
     return 0
 
@@ -1028,15 +1941,33 @@ def main() -> int:
     p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")
     p_lint.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
     p_lint.add_argument("-j", "--jobs", type=int, default=0, help="Parallel clang-tidy workers")
+    p_lint.add_argument(
+        "--scope",
+        choices=VALID_SCOPES,
+        default="all",
+        help="Verification scope: all (default), keel (infra+demo), or product (non-demo only)",
+    )
 
     p_all = sub.add_parser("all", help="Run format --check and lint")
     p_all.add_argument("--build-dir", default=None, help="Primary host build dir override")
     p_all.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
     p_all.add_argument("-j", "--jobs", type=int, default=0, help="Parallel clang-tidy workers")
+    p_all.add_argument(
+        "--scope",
+        choices=VALID_SCOPES,
+        default="all",
+        help="Verification scope: all (default), keel (infra+demo), or product (non-demo only)",
+    )
 
     p_ci = sub.add_parser("ci", help="Run all checks, -Werror builds, host_sim, and ctest")
     p_ci.add_argument("--strict", action="store_true", help="Fail if any preset is skipped")
     p_ci.add_argument("-j", "--jobs", type=int, default=0, help="Parallel clang-tidy workers")
+    p_ci.add_argument(
+        "--scope",
+        choices=VALID_SCOPES,
+        default="all",
+        help="Verification scope: all (default), keel (infra+demo), or product (non-demo only)",
+    )
 
     p_stack = sub.add_parser(
         "stack", help="Report top-N stack-consuming functions from GCC .su files"
@@ -1045,6 +1976,23 @@ def main() -> int:
     p_stack.add_argument("--build-dir", default=None, help="Specific build directory to scan")
     p_stack.add_argument("--top", type=int, default=10, help="Number of functions per build dir")
 
+    p_cov = sub.add_parser(
+        "coverage", help="Run host_sim gcov line/branch coverage report and threshold check"
+    )
+    p_cov.add_argument(
+        "--min-core-line",
+        type=float,
+        default=85.0,
+        help="Minimum required core/ line coverage percentage (0 to disable gate)",
+    )
+    p_cov.add_argument(
+        "--scope",
+        choices=VALID_SCOPES,
+        default="all",
+        help="Verification scope: all (default), keel (infra+demo), or product (non-demo only)",
+    )
+
+    sub.add_parser("selftest", help="Run unit tests for tools/check.py")
     sub.add_parser("install-hooks", help="Install git pre-commit hook")
 
     args = parser.parse_args()
@@ -1075,6 +2023,7 @@ def main() -> int:
             strict=args.strict,
             preset_name=args.preset,
             jobs=args.jobs,
+            scope=args.scope,
         )
 
     if args.command == "all":
@@ -1082,14 +2031,20 @@ def main() -> int:
         if rc != 0:
             return rc
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
-        return run_lint(bdir, werror=True, strict=args.strict, jobs=args.jobs)
+        return run_lint(bdir, werror=True, strict=args.strict, jobs=args.jobs, scope=args.scope)
 
     if args.command == "ci":
-        return run_ci(strict=args.strict, jobs=args.jobs)
+        return run_ci(strict=args.strict, jobs=args.jobs, scope=args.scope)
 
     if args.command == "stack":
         bdir = (ROOT_DIR / args.build_dir) if args.build_dir else None
         return run_stack_report(bdir, preset_name=args.preset, top_n=args.top)
+
+    if args.command == "coverage":
+        return run_coverage(min_core_line_pct=args.min_core_line, scope=args.scope)
+
+    if args.command == "selftest":
+        return run_selftest()
 
     if args.command == "install-hooks":
         return install_hooks()

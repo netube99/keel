@@ -1,6 +1,8 @@
 #include "core/log.h"
 
+#include <limits.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -40,13 +42,16 @@ typedef struct
     uint8_t flags;
 } log_fmt_spec_t;
 
-static keel_log_write_fn_t g_write_fn = NULL;
-static const void *g_write_ctx = NULL;
-static keel_log_tick_fn_t g_tick_fn = NULL;
-static keel_log_lock_fn_t g_lock_fn = NULL;
-static keel_log_unlock_fn_t g_unlock_fn = NULL;
-static void *g_lock_ctx = NULL;
-static keel_log_level_t g_log_level = KEEL_LOG_LEVEL_INFO;
+static _Atomic(keel_log_write_fn_t) g_write_fn = NULL;
+static _Atomic(const void *) g_write_ctx = NULL;
+static _Atomic(keel_log_tick_fn_t) g_tick_fn = NULL;
+static _Atomic(keel_log_lock_fn_t) g_lock_fn = NULL;
+static _Atomic(keel_log_unlock_fn_t) g_unlock_fn = NULL;
+static _Atomic(void *) g_lock_ctx = NULL;
+static _Atomic(keel_log_write_fn_t) g_panic_write_fn = NULL;
+static _Atomic(const void *) g_panic_write_ctx = NULL;
+static _Atomic uint32_t g_panic_mode = 0u;
+static _Atomic int g_log_level = (int)KEEL_LOG_LEVEL_INFO;
 
 static char level_char(keel_log_level_t level)
 {
@@ -299,7 +304,8 @@ static void log_vformat(log_buf_t *out, const char *fmt, va_list *args)
         }
         while ((*p >= '0') && (*p <= '9'))
         {
-            spec.width = (uint16_t)((spec.width * 10u) + (uint16_t)(*p - '0'));
+            uint32_t next_w = ((uint32_t)spec.width * 10u) + (uint32_t)(*p - '0');
+            spec.width = (next_w > (uint32_t)UINT16_MAX) ? UINT16_MAX : (uint16_t)next_w;
             p++;
         }
         if (*p == '.')
@@ -308,7 +314,8 @@ static void log_vformat(log_buf_t *out, const char *fmt, va_list *args)
             p++;
             while ((*p >= '0') && (*p <= '9'))
             {
-                spec.precision = (uint16_t)((spec.precision * 10u) + (uint16_t)(*p - '0'));
+                uint32_t next_p = ((uint32_t)spec.precision * 10u) + (uint32_t)(*p - '0');
+                spec.precision = (next_p > (uint32_t)UINT16_MAX) ? UINT16_MAX : (uint16_t)next_p;
                 p++;
             }
         }
@@ -357,42 +364,41 @@ static void log_vformat(log_buf_t *out, const char *fmt, va_list *args)
 
 void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx, keel_log_tick_fn_t tick_fn)
 {
-    g_write_fn = write_fn;
-    g_write_ctx = ctx;
-    g_tick_fn = tick_fn;
+    atomic_store_explicit(&g_panic_mode, 0u, memory_order_release);
+    atomic_store_explicit(&g_panic_write_fn, NULL, memory_order_relaxed);
+    atomic_store_explicit(&g_panic_write_ctx, NULL, memory_order_relaxed);
+    atomic_store_explicit(&g_write_ctx, ctx, memory_order_relaxed);
+    atomic_store_explicit(&g_tick_fn, tick_fn, memory_order_relaxed);
+    atomic_store_explicit(&g_write_fn, write_fn, memory_order_release);
 }
 
 void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn, void *ctx)
 {
-    g_lock_fn = lock_fn;
-    g_unlock_fn = unlock_fn;
-    g_lock_ctx = ctx;
+    atomic_store_explicit(&g_lock_fn, NULL, memory_order_release);
+    atomic_store_explicit(&g_unlock_fn, unlock_fn, memory_order_relaxed);
+    atomic_store_explicit(&g_lock_ctx, ctx, memory_order_relaxed);
+    atomic_store_explicit(&g_lock_fn, lock_fn, memory_order_release);
 }
 
 void keel_log_enter_panic_mode(keel_log_write_fn_t emergency_sink, const void *ctx)
 {
-    g_lock_fn = NULL;
-    g_unlock_fn = NULL;
-    g_lock_ctx = NULL;
-    if (emergency_sink != NULL)
+    atomic_store_explicit(&g_panic_write_ctx, ctx, memory_order_relaxed);
+    atomic_store_explicit(&g_panic_write_fn, emergency_sink, memory_order_relaxed);
+    if (atomic_load_explicit(&g_log_level, memory_order_relaxed) < (int)KEEL_LOG_LEVEL_ERROR)
     {
-        g_write_fn = emergency_sink;
-        g_write_ctx = ctx;
+        atomic_store_explicit(&g_log_level, (int)KEEL_LOG_LEVEL_ERROR, memory_order_relaxed);
     }
-    if (g_log_level < KEEL_LOG_LEVEL_ERROR)
-    {
-        g_log_level = KEEL_LOG_LEVEL_ERROR;
-    }
+    atomic_store_explicit(&g_panic_mode, 1u, memory_order_release);
 }
 
 void keel_log_set_level(keel_log_level_t level)
 {
-    g_log_level = level;
+    atomic_store_explicit(&g_log_level, (int)level, memory_order_release);
 }
 
 keel_log_level_t keel_log_get_level(void)
 {
-    return g_log_level;
+    return (keel_log_level_t)atomic_load_explicit(&g_log_level, memory_order_acquire);
 }
 
 void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, ...)
@@ -407,20 +413,40 @@ void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, .
     log_fmt_spec_t tick_spec = {6u, 0u, 0u};
     uint32_t tick = 0u;
     va_list args;
-    keel_log_write_fn_t write_fn = g_write_fn;
-    const void *write_ctx = g_write_ctx;
-    keel_log_lock_fn_t lock_fn = g_lock_fn;
-    keel_log_unlock_fn_t unlock_fn = g_unlock_fn;
-    void *lock_ctx = g_lock_ctx;
+    bool in_panic = (atomic_load_explicit(&g_panic_mode, memory_order_acquire) != 0u);
+    keel_log_write_fn_t write_fn = atomic_load_explicit(&g_write_fn, memory_order_acquire);
+    const void *write_ctx = atomic_load_explicit(&g_write_ctx, memory_order_relaxed);
+    keel_log_tick_fn_t tick_fn = atomic_load_explicit(&g_tick_fn, memory_order_relaxed);
+    keel_log_lock_fn_t lock_fn = NULL;
+    keel_log_unlock_fn_t unlock_fn = NULL;
+    void *lock_ctx = NULL;
+    int cur_level = atomic_load_explicit(&g_log_level, memory_order_acquire);
 
-    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || (level > g_log_level))
+    if (in_panic)
+    {
+        keel_log_write_fn_t panic_fn =
+            atomic_load_explicit(&g_panic_write_fn, memory_order_relaxed);
+        if (panic_fn != NULL)
+        {
+            write_fn = panic_fn;
+            write_ctx = atomic_load_explicit(&g_panic_write_ctx, memory_order_relaxed);
+        }
+    }
+    else
+    {
+        lock_fn = atomic_load_explicit(&g_lock_fn, memory_order_acquire);
+        unlock_fn = atomic_load_explicit(&g_unlock_fn, memory_order_relaxed);
+        lock_ctx = atomic_load_explicit(&g_lock_ctx, memory_order_relaxed);
+    }
+
+    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || ((int)level > cur_level))
     {
         return;
     }
 
-    if (g_tick_fn != NULL)
+    if (tick_fn != NULL)
     {
-        tick = g_tick_fn();
+        tick = tick_fn();
     }
 
     buf_putc(&out, '[');

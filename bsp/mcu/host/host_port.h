@@ -92,6 +92,11 @@ void host_sim_trigger_reset(uint32_t reset_cause);
 void host_sim_set_slot_image(uint16_t slot_id, bool valid, const keel_fw_info_t *info);
 
 /**
+ * @brief Override simulated Cortex-M vector table words (initial SP / Reset_Handler) for a slot.
+ */
+void host_sim_set_slot_vectors(uint16_t slot_id, uint32_t initial_sp, uint32_t reset_handler);
+
+/**
  * @brief Inject a persisted fault record into simulated RAM_FAULT.
  */
 void host_sim_inject_fault(const keel_bsp_fault_info_t *fault);
@@ -110,7 +115,8 @@ bool host_sim_bpr_read(uint32_t *out_raw, uint32_t *out_inv);
 void host_sim_bpr_write(uint32_t raw, uint32_t raw_inv);
 void host_sim_bpr_clear(void);
 bool host_sim_fault_read(keel_bsp_fault_info_t *out_info, bool clear_record);
-keel_err_t host_sim_slot_inspect(uint16_t slot_id, keel_fw_info_t *out_info);
+bool host_sim_slot_read(uint16_t slot_id, uint32_t *out_initial_sp, uint32_t *out_reset_handler,
+                        const uint8_t **out_fw_info_raw, size_t *out_fw_info_cap);
 void host_sim_dispatch_trap(const host_boot_trap_event_t *ev);
 
 #ifdef __cplusplus

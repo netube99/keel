@@ -9,6 +9,7 @@ target_link_libraries(keel_demo_app_contract_tests
     PRIVATE
         project_warnings
         keel_arch_flags
+        keel_target_policy
         keel_mcu
         ${BOARD_RTOS_LIBS}
         keel_core

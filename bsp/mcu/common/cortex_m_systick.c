@@ -50,8 +50,25 @@ void keel_osal_port_delay_ms(uint32_t ms)
     uint32_t start = g_tick_ms;
     uint32_t target = (ms < UINT32_MAX) ? (ms + 1u) : UINT32_MAX;
 
-    if ((ms == 0u) || (__get_PRIMASK() != 0u))
+    if (ms == 0u)
     {
+        return;
+    }
+
+    if (__get_PRIMASK() != 0u)
+    {
+        /* With IRQs masked, poll SysTick hardware COUNTFLAG (1 ms/edge) if timer is active */
+        if ((SysTick->CTRL & SysTick_CTRL_ENABLE_Msk) == 0u)
+        {
+            return;
+        }
+        (void)SysTick->CTRL;
+        for (uint32_t elapsed = 0u; elapsed < ms; elapsed++)
+        {
+            while ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) == 0u)
+            {
+            }
+        }
         return;
     }
 

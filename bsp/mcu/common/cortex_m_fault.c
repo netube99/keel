@@ -134,7 +134,7 @@ __attribute__((naked)) void HardFault_Handler(void)
                    "mrs  r0, msp\n"
                    "2:\n"
                    "mrs  r1, msp\n"
-                   "ldr  r2, =_sstack + 96\n"
+                   "ldr  r2, =_sstack + 256\n"
                    "cmp  r1, r2\n"
                    "blo  3f\n"
                    "ldr  r2, =_estack\n"
