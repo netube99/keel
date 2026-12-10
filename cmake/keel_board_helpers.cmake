@@ -12,10 +12,10 @@ macro(keel_board_setup_rev DEFAULT_REV)
     endif()
 
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
-    file(COPY_FILE
+    configure_file(
         "${BOARD_REV_HEADER}"
         "${CMAKE_CURRENT_BINARY_DIR}/generated/board_rev_cfg.h"
-        ONLY_IF_DIFFERENT
+        COPYONLY
     )
 endmacro()
 

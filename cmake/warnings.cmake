@@ -51,15 +51,19 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                 target_compile_options(project_warnings INTERFACE
                     "-Wstack-usage=${KEEL_STACK_USAGE_LIMIT}"
                 )
-            elseif(BOARD STREQUAL "host_sim")
-                # x86_64 SysV ABI varargs save area (176 B) exceeds embedded 320 B non-Debug limit.
+            elseif(BOARD STREQUAL "host_sim" OR NOT CMAKE_CROSSCOMPILING)
+                # Host x86_64 SysV ABI varargs save area (176 B) exceeds embedded 320 B/256 B limits.
                 target_compile_options(project_warnings INTERFACE
                     -Wstack-usage=640
                 )
             else()
+                set(_keel_non_debug_stack_limit "320")
+                if(DEFINED KEEL_TARGET_STACK_LIMIT AND NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL "")
+                    set(_keel_non_debug_stack_limit "${KEEL_TARGET_STACK_LIMIT}")
+                endif()
                 target_compile_options(project_warnings INTERFACE
                     $<$<CONFIG:Debug>:-Wstack-usage=640>
-                    $<$<NOT:$<CONFIG:Debug>>:-Wstack-usage=320>
+                    $<$<NOT:$<CONFIG:Debug>>:-Wstack-usage=${_keel_non_debug_stack_limit}>
                 )
             endif()
         endif()
