@@ -175,15 +175,17 @@ def _parse_target_policy(target_name: str) -> TargetPolicy:
     )
 
 
-def _target_default_slot(target_name: str) -> str:
+def _target_default_var(target_name: str, var_name: str, fallback: str) -> str:
     cmake_path = ROOT_DIR / "targets" / target_name / "target.cmake"
     if not cmake_path.exists():
-        return "standalone"
+        return fallback
     text = cmake_path.read_text(encoding="utf-8", errors="replace")
-    m = re.search(r"set\(\s*KEEL_TARGET_DEFAULT_SLOT\s+([^\s\)]+)", text)
+    m = re.search(rf"set\(\s*{re.escape(var_name)}\s+([^\s\)]+)", text)
     if m:
-        return m.group(1).strip('"\'')
-    return "standalone"
+        val = m.group(1).strip('"\'')
+        if val:
+            return val
+    return fallback
 
 
 def _expand_preset_vars(value: str, preset_name: str) -> str:
@@ -246,8 +248,14 @@ def discover_presets() -> list[PresetInfo]:
         cache = entry.get("cacheVariables", {})
         raw_tc = cache.get("CMAKE_TOOLCHAIN_FILE")
         target_name = str(cache.get("KEEL_TARGET", "")).strip() or _default_target_name()
-        mem_slot = str(cache.get("KEEL_MEMORY_SLOT", "")).strip() or _target_default_slot(
-            target_name
+        mem_slot = str(cache.get("KEEL_MEMORY_SLOT", "")).strip() or _target_default_var(
+            target_name, "KEEL_TARGET_DEFAULT_SLOT", "standalone"
+        )
+        osal_backend = str(cache.get("KEEL_OSAL_BACKEND", "")).strip() or _target_default_var(
+            target_name, "KEEL_TARGET_DEFAULT_OSAL", "baremetal"
+        )
+        diag_backend = str(cache.get("KEEL_DIAG_BACKEND", "")).strip() or _target_default_var(
+            target_name, "KEEL_TARGET_DEFAULT_DIAG", "uart"
         )
         result.append(
             PresetInfo(
@@ -257,8 +265,8 @@ def discover_presets() -> list[PresetInfo]:
                 board_rev=str(cache.get("BOARD_REV", "1_0")),
                 target=target_name,
                 memory_slot=mem_slot,
-                osal_backend=str(cache.get("KEEL_OSAL_BACKEND", "baremetal")),
-                diag_backend=str(cache.get("KEEL_DIAG_BACKEND", "uart")),
+                osal_backend=osal_backend,
+                diag_backend=diag_backend,
                 sanitizer=str(cache.get("KEEL_SANITIZER", "none")),
                 toolchain_file=(
                     Path(_expand_preset_vars(str(raw_tc), name)) if raw_tc else None
@@ -600,6 +608,30 @@ def check_arch_boundaries() -> int:
                         f"{rel}: bsp/boards/{board_name}/ must not include sibling board header '{match.group(2)}'"
                     )
 
+    rtos_files = iter_self_files(("bsp/rtos",), C_EXTENSIONS)
+    for path in rtos_files:
+        rel = path.relative_to(ROOT_DIR)
+        rel_posix = rel.as_posix()
+        clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for match in INCLUDE_RE.finditer(clean_text):
+            inc_norm = posixpath.normpath(match.group(2))
+            if not _is_demo_path(rel_posix) and _is_demo_include(inc_norm):
+                violations.append(
+                    f"{rel}: non-demo bsp/rtos/ must not include demo header '{match.group(2)}'"
+                )
+            if inc_norm.startswith("bsp/boards/") or inc_norm == "board_rev_cfg.h":
+                violations.append(
+                    f"{rel}: bsp/rtos/ must not depend on board header '{match.group(2)}'"
+                )
+            if inc_norm.startswith("bsp/mcu/"):
+                violations.append(
+                    f"{rel}: bsp/rtos/ must not depend on MCU header '{match.group(2)}'"
+                )
+            if inc_norm.startswith("targets/"):
+                violations.append(
+                    f"{rel}: bsp/rtos/ must not depend on target header '{match.group(2)}'"
+                )
+
     test_files = iter_self_files(("tests",), {".c", ".h", ".cpp"})
     for path in test_files:
         rel = path.relative_to(ROOT_DIR)
@@ -621,7 +653,12 @@ def check_arch_boundaries() -> int:
         return 1
 
     total_checked = (
-        len(files) + len(bsp_contract_files) + len(mcu_files) + len(board_files) + len(test_files)
+        len(files)
+        + len(bsp_contract_files)
+        + len(mcu_files)
+        + len(board_files)
+        + len(rtos_files)
+        + len(test_files)
     )
     print(f"[arch-boundary] OK ({total_checked} files checked)")
     return 0

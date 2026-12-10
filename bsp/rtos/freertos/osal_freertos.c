@@ -27,6 +27,10 @@ void keel_osal_freertos_systick_hook(void);
 
 static StaticTask_t g_idle_task_tcb;
 static StackType_t g_idle_task_stack[configMINIMAL_STACK_SIZE];
+#if (configUSE_TIMERS == 1)
+static StaticTask_t g_timer_task_tcb;
+static StackType_t g_timer_task_stack[configTIMER_TASK_STACK_DEPTH];
+#endif
 static volatile bool g_tick_offset_latched = false;
 static volatile uint32_t g_tick_offset_ms = 0u;
 
@@ -156,13 +160,24 @@ void keel_osal_yield(void)
 keel_err_t keel_osal_mutex_init(keel_osal_mutex_t *mtx)
 {
     SemaphoreHandle_t handle = NULL;
+    bool pre_sched = false;
+    uint32_t irq_state = 0u;
 
     if (mtx == NULL)
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
+    pre_sched = (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED);
+    if (pre_sched)
+    {
+        irq_state = keel_osal_irq_save();
+    }
     handle = xSemaphoreCreateMutexStatic((StaticSemaphore_t *)(void *)mtx->storage);
+    if (pre_sched)
+    {
+        keel_osal_irq_restore(irq_state);
+    }
     if (handle == NULL)
     {
         return KEEL_ERR_FAIL;
@@ -175,18 +190,32 @@ keel_err_t keel_osal_mutex_init(keel_osal_mutex_t *mtx)
 keel_err_t keel_osal_mutex_lock(keel_osal_mutex_t *mtx, uint32_t timeout_ms)
 {
     TickType_t ticks = 0u;
+    bool pre_sched = false;
+    uint32_t irq_state = 0u;
+    BaseType_t taken = pdFALSE;
 
     if ((mtx == NULL) || (mtx->handle == NULL))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
-    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
+    pre_sched = (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED);
+    if (!pre_sched)
     {
         ticks = osal_ms_to_ticks(timeout_ms);
     }
+    else
+    {
+        irq_state = keel_osal_irq_save();
+    }
 
-    if (xSemaphoreTake((SemaphoreHandle_t)mtx->handle, ticks) != pdTRUE)
+    taken = xSemaphoreTake((SemaphoreHandle_t)mtx->handle, ticks);
+    if (pre_sched)
+    {
+        keel_osal_irq_restore(irq_state);
+    }
+
+    if (taken != pdTRUE)
     {
         return KEEL_ERR_TIMEOUT;
     }
@@ -196,21 +225,47 @@ keel_err_t keel_osal_mutex_lock(keel_osal_mutex_t *mtx, uint32_t timeout_ms)
 
 void keel_osal_mutex_unlock(keel_osal_mutex_t *mtx)
 {
+    bool pre_sched = false;
+    uint32_t irq_state = 0u;
+    BaseType_t given = pdFALSE;
+
     KEEL_ASSERT((mtx != NULL) && (mtx->handle != NULL));
-    KEEL_ASSERT(xSemaphoreGive((SemaphoreHandle_t)mtx->handle) == pdTRUE);
+
+    pre_sched = (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED);
+    if (pre_sched)
+    {
+        irq_state = keel_osal_irq_save();
+    }
+    given = xSemaphoreGive((SemaphoreHandle_t)mtx->handle);
+    if (pre_sched)
+    {
+        keel_osal_irq_restore(irq_state);
+    }
+    KEEL_ASSERT(given == pdTRUE);
 }
 
 keel_err_t keel_osal_sem_init(keel_osal_sem_t *sem, uint32_t initial_count, uint32_t max_count)
 {
     SemaphoreHandle_t handle = NULL;
+    bool pre_sched = false;
+    uint32_t irq_state = 0u;
 
     if ((sem == NULL) || (max_count == 0u) || (initial_count > max_count))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
+    pre_sched = (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED);
+    if (pre_sched)
+    {
+        irq_state = keel_osal_irq_save();
+    }
     handle = xSemaphoreCreateCountingStatic((UBaseType_t)max_count, (UBaseType_t)initial_count,
                                             (StaticSemaphore_t *)(void *)sem->storage);
+    if (pre_sched)
+    {
+        keel_osal_irq_restore(irq_state);
+    }
     if (handle == NULL)
     {
         return KEEL_ERR_FAIL;
@@ -249,7 +304,8 @@ keel_err_t keel_osal_sem_take(keel_osal_sem_t *sem, uint32_t timeout_ms)
         {
             uint32_t irq_state = 0u;
 
-            if (xSemaphoreTake(handle, 0u) == pdTRUE)
+            /* Use FromISR variant so pre-scheduler ulCriticalNesting does not leave IRQs masked */
+            if (xSemaphoreTakeFromISR(handle, NULL) == pdTRUE)
             {
                 return KEEL_OK;
             }
@@ -276,12 +332,23 @@ keel_err_t keel_osal_sem_take(keel_osal_sem_t *sem, uint32_t timeout_ms)
 
 keel_err_t keel_osal_sem_give(keel_osal_sem_t *sem)
 {
+    BaseType_t given = pdFALSE;
+
     if ((sem == NULL) || (sem->handle == NULL))
     {
         return KEEL_ERR_INVALID_ARG;
     }
 
-    if (xSemaphoreGive((SemaphoreHandle_t)sem->handle) != pdTRUE)
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED)
+    {
+        given = xSemaphoreGiveFromISR((SemaphoreHandle_t)sem->handle, NULL);
+    }
+    else
+    {
+        given = xSemaphoreGive((SemaphoreHandle_t)sem->handle);
+    }
+
+    if (given != pdTRUE)
     {
         return KEEL_ERR_NO_MEM;
     }
@@ -331,6 +398,16 @@ void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out
     *out_stack_buf = g_idle_task_stack;
     *out_stack_size = (configSTACK_DEPTH_TYPE)configMINIMAL_STACK_SIZE;
 }
+
+#if (configUSE_TIMERS == 1)
+void vApplicationGetTimerTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out_stack_buf,
+                                    configSTACK_DEPTH_TYPE *out_stack_size)
+{
+    *out_tcb_buf = &g_timer_task_tcb;
+    *out_stack_buf = g_timer_task_stack;
+    *out_stack_size = (configSTACK_DEPTH_TYPE)configTIMER_TASK_STACK_DEPTH;
+}
+#endif
 
 #if (configCHECK_FOR_STACK_OVERFLOW > 0)
 /* Reason: FreeRTOS prototype requires non-const char * */

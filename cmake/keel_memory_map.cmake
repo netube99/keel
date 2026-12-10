@@ -55,12 +55,17 @@ function(keel_mem_define_slot SLOT_NAME)
     set(_slot_id "")
     if(DEFINED ARG_SLOT_ID AND NOT "${ARG_SLOT_ID}" STREQUAL "")
         math(EXPR _slot_id_num "${ARG_SLOT_ID}")
-        if(_slot_id_num LESS_EQUAL 0)
-            message(FATAL_ERROR "keel_mem_define_slot(${SLOT_NAME}): SLOT_ID must be > 0")
-        endif()
         set(_slot_id "${_slot_id_num}")
     elseif(ARG_EXEC AND NOT "${_fw_id}" STREQUAL "")
         set(_slot_id "${_fw_id}")
+    endif()
+    if(NOT "${_slot_id}" STREQUAL "")
+        if(_slot_id LESS_EQUAL 0 OR _slot_id GREATER 15)
+            message(FATAL_ERROR
+                "keel_mem_define_slot(${SLOT_NAME}): SLOT_ID (${_slot_id}) must be in [1..15] "
+                "to fit 4-bit keel_boot_token_t.target_slot_id"
+            )
+        endif()
     endif()
 
     list(APPEND KEEL_MEM_SLOTS "${SLOT_NAME}")
