@@ -106,8 +106,7 @@ keel_err_t keel_boot_slot_inspect(uint16_t slot_id, keel_fw_info_t *out_info)
     uint16_t expected_fw_id = 0u;
     uint32_t initial_sp = 0u;
     uint32_t reset_handler = 0u;
-    uint32_t ram_end = KEEL_MEM_PHYS_RAM_ORIGIN + KEEL_MEM_USABLE_RAM_SIZE;
-    keel_fw_info_t info;
+    keel_boot_slot_view_t view;
 
     if (!slot_bounds_for_id(slot_id, &slot_origin, &slot_size, &expected_fw_id))
     {
@@ -123,32 +122,21 @@ keel_err_t keel_boot_slot_inspect(uint16_t slot_id, keel_fw_info_t *out_info)
     (void)memcpy(&reset_handler, (const void *)(uintptr_t)(slot_origin + 4u),
                  sizeof(reset_handler));
 
-    if ((initial_sp <= KEEL_MEM_PHYS_RAM_ORIGIN) || (initial_sp > ram_end) ||
-        ((initial_sp & 7u) != 0u))
-    {
-        return KEEL_ERR_FAIL;
-    }
-    if (((reset_handler & 1u) == 0u) || (reset_handler < slot_origin) ||
-        (reset_handler >= (slot_origin + slot_size)))
-    {
-        return KEEL_ERR_FAIL;
-    }
+    view.slot_origin = slot_origin;
+    view.slot_size = slot_size;
+    view.vtor_align = KEEL_MEM_VTOR_ALIGN;
+    view.fw_info_offset = KEEL_MEM_FW_INFO_OFFSET;
+    view.ram_origin = KEEL_MEM_PHYS_RAM_ORIGIN;
+    view.ram_end = KEEL_MEM_PHYS_RAM_ORIGIN + KEEL_MEM_USABLE_RAM_SIZE;
+    view.expected_fw_id = expected_fw_id;
+    view.initial_sp = initial_sp;
+    view.reset_handler = reset_handler;
+    view.fw_info_raw = (const uint8_t *)(uintptr_t)(slot_origin + KEEL_MEM_FW_INFO_OFFSET);
+    view.fw_info_cap = (size_t)(slot_size - KEEL_MEM_FW_INFO_OFFSET);
 
-    if (!keel_fw_info_decode_raw(
-            (const uint8_t *)(uintptr_t)(slot_origin + KEEL_MEM_FW_INFO_OFFSET),
-            (size_t)(slot_size - KEEL_MEM_FW_INFO_OFFSET), &info))
+    if (!keel_boot_slot_validate(&view, out_info))
     {
         return KEEL_ERR_FAIL;
-    }
-    if ((info.fw_id == 0u) || ((expected_fw_id != 0u) && (info.fw_id != expected_fw_id)) ||
-        (info.image_origin != slot_origin))
-    {
-        return KEEL_ERR_FAIL;
-    }
-
-    if (out_info != NULL)
-    {
-        *out_info = info;
     }
     return KEEL_OK;
 }
@@ -186,13 +174,18 @@ KEEL_NORETURN void keel_boot_reboot_to(uint16_t target_slot_id, keel_boot_cmd_t 
                                        uint32_t cmd_arg)
 {
     keel_boot_handoff_t handoff;
-    keel_boot_token_t tok = {
-        .target_slot_id = (uint8_t)(target_slot_id & 0x0Fu),
-        .mode = (cmd == KEEL_BOOT_CMD_DFU) ? (uint8_t)KEEL_BOOT_TOKEN_MODE_DFU
-                                           : (uint8_t)KEEL_BOOT_TOKEN_MODE_BOOT_TARGET,
-        .attempts = 0u,
-        .flags = 0u,
-    };
+    keel_boot_token_t tok;
+
+    if (target_slot_id > KEEL_BOOT_TOKEN_MAX_SLOT_ID)
+    {
+        keel_bsp_fatal(KEEL_ERR_INVALID_ARG);
+    }
+
+    tok.target_slot_id = (uint8_t)target_slot_id;
+    tok.mode = (cmd == KEEL_BOOT_CMD_DFU) ? (uint8_t)KEEL_BOOT_TOKEN_MODE_DFU
+                                          : (uint8_t)KEEL_BOOT_TOKEN_MODE_BOOT_TARGET;
+    tok.attempts = 0u;
+    tok.flags = 0u;
 
     keel_boot_handoff_init(&handoff);
     handoff.req_cmd = (uint16_t)cmd;

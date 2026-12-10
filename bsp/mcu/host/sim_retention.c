@@ -18,6 +18,8 @@ typedef struct
     uint32_t hw_reset_cause;
     bool hw_reset_latched;
     bool slot_valid[HOST_SIM_MAX_SLOTS];
+    uint32_t slot_initial_sp[HOST_SIM_MAX_SLOTS];
+    uint32_t slot_reset_handler[HOST_SIM_MAX_SLOTS];
     keel_fw_info_t slot_info[HOST_SIM_MAX_SLOTS];
     host_boot_trap_fn_t trap_fn;
     void *trap_ctx;
@@ -60,6 +62,8 @@ void host_sim_retention_reset_all(void)
     (void)memcpy(default_app.board, "host_sim", 9u);
     (void)memcpy(default_app.board_rev, "1_0", 4u);
     g_sim.slot_valid[KEEL_FW_ID_APP] = true;
+    g_sim.slot_initial_sp[KEEL_FW_ID_APP] = 0x20001000u;
+    g_sim.slot_reset_handler[KEEL_FW_ID_APP] = default_app.image_origin + 0x201u;
     g_sim.slot_info[KEEL_FW_ID_APP] = default_app;
 }
 
@@ -100,7 +104,20 @@ void host_sim_set_slot_image(uint16_t slot_id, bool valid, const keel_fw_info_t 
     if ((valid) && (info != NULL))
     {
         g_sim.slot_info[slot_id] = *info;
+        g_sim.slot_initial_sp[slot_id] = 0x20001000u;
+        g_sim.slot_reset_handler[slot_id] = info->image_origin + 0x201u;
     }
+}
+
+void host_sim_set_slot_vectors(uint16_t slot_id, uint32_t initial_sp, uint32_t reset_handler)
+{
+    host_sim_ensure_init();
+    if (slot_id >= HOST_SIM_MAX_SLOTS)
+    {
+        return;
+    }
+    g_sim.slot_initial_sp[slot_id] = initial_sp;
+    g_sim.slot_reset_handler[slot_id] = reset_handler;
 }
 
 void host_sim_inject_fault(const keel_bsp_fault_info_t *fault)
@@ -224,26 +241,31 @@ bool host_sim_fault_read(keel_bsp_fault_info_t *out_info, bool clear_record)
     return true;
 }
 
-keel_err_t host_sim_slot_inspect(uint16_t slot_id, keel_fw_info_t *out_info)
+bool host_sim_slot_read(uint16_t slot_id, uint32_t *out_initial_sp, uint32_t *out_reset_handler,
+                        const uint8_t **out_fw_info_raw, size_t *out_fw_info_cap)
 {
-    keel_fw_info_t decoded;
-
     host_sim_ensure_init();
     if ((slot_id >= HOST_SIM_MAX_SLOTS) || (!g_sim.slot_valid[slot_id]))
     {
-        return KEEL_ERR_NOT_FOUND;
+        return false;
     }
-    if (!keel_fw_info_decode_raw((const uint8_t *)&g_sim.slot_info[slot_id],
-                                 sizeof(g_sim.slot_info[slot_id]), &decoded) ||
-        (decoded.fw_id == 0u))
+    if (out_initial_sp != NULL)
     {
-        return KEEL_ERR_FAIL;
+        *out_initial_sp = g_sim.slot_initial_sp[slot_id];
     }
-    if (out_info != NULL)
+    if (out_reset_handler != NULL)
     {
-        *out_info = decoded;
+        *out_reset_handler = g_sim.slot_reset_handler[slot_id];
     }
-    return KEEL_OK;
+    if (out_fw_info_raw != NULL)
+    {
+        *out_fw_info_raw = (const uint8_t *)&g_sim.slot_info[slot_id];
+    }
+    if (out_fw_info_cap != NULL)
+    {
+        *out_fw_info_cap = sizeof(g_sim.slot_info[slot_id]);
+    }
+    return true;
 }
 
 void host_sim_dispatch_trap(const host_boot_trap_event_t *ev)

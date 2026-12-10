@@ -14,6 +14,7 @@
 
 #include <limits.h>
 #include <setjmp.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #ifdef KEEL_USE_FREERTOS
@@ -50,6 +51,7 @@ typedef struct
     bool all_masked;
 } test_wfi_state_t;
 
+#ifndef KEEL_SANITIZER_TSAN
 static jmp_buf g_assert_jmp;
 static uint32_t g_assert_hits = 0u;
 
@@ -61,6 +63,7 @@ static void test_assert_hook(const char *file, uint32_t line, const char *expr)
     g_assert_hits++;
     longjmp(g_assert_jmp, 1);
 }
+#endif
 
 static void test_log_sink(const char *data, size_t len, const void *ctx)
 {
@@ -357,6 +360,39 @@ static void test_log(void)
     TEST_ASSERT(strstr(cap.buf, "[    42][W][t] z=1234 ll=-9876543210 s=abcd hi    tail=77\r\n") !=
                 NULL);
 
+    /* Verify %p, %c, %u, %X, %hh, %h, %t, %j specifiers and width/precision saturation */
+    {
+        void *sample_ptr = (void *)(uintptr_t)0x1234u;
+        ptrdiff_t diff_val = -17;
+        intmax_t imax_val = -42;
+        uintmax_t umax_val = 99u;
+
+        memset(&cap, 0, sizeof(cap));
+        KEEL_LOG_W("t", "c=%c u=%u X=%04X hh=%hhd hhu=%hhu h=%hd hu=%hu", 'Z', 4294967295u, 0x0ABCu,
+                   (signed char)-5, (unsigned char)250u, (short)-123, (unsigned short)456u);
+        TEST_ASSERT(cap.calls == 1u);
+        TEST_ASSERT(strstr(cap.buf, "c=Z u=4294967295 X=0ABC hh=-5 hhu=250 h=-123 hu=456\r\n") !=
+                    NULL);
+
+        memset(&cap, 0, sizeof(cap));
+        KEEL_LOG_W("t", "t=%td j=%jd ju=%ju p=%p", diff_val, imax_val, umax_val, sample_ptr);
+        TEST_ASSERT(cap.calls == 1u);
+        TEST_ASSERT(strstr(cap.buf, "t=-17 j=-42 ju=99 p=0x") != NULL);
+        TEST_ASSERT(strstr(cap.buf, "1234\r\n") != NULL);
+
+        /* Huge width/precision (> UINT16_MAX) must saturate cleanly instead of wrapping */
+        memset(&cap, 0, sizeof(cap));
+        KEEL_LOG_E("t", "%99999s", "x");
+        TEST_ASSERT(cap.calls == 1u);
+        TEST_ASSERT(cap.len == 128u);
+        TEST_ASSERT(cap.buf[cap.len - 3u] == '~');
+
+        memset(&cap, 0, sizeof(cap));
+        KEEL_LOG_E("t", "%.99999s", "ok");
+        TEST_ASSERT(cap.calls == 1u);
+        TEST_ASSERT(strstr(cap.buf, "] ok\r\n") != NULL);
+    }
+
     {
         const char *volatile null_str = NULL;
         memset(&cap, 0, sizeof(cap));
@@ -458,6 +494,22 @@ static void test_ringbuf(void)
     TEST_ASSERT((span == 1u) && (rptr == &storage[0]) && (rptr[0] == 0xDDu));
     keel_ringbuf_read_consume(&rb, 1u);
     TEST_ASSERT(keel_ringbuf_avail(&rb) == 0u);
+
+    /* Explicit SIZE_MAX wraparound boundary test for head/tail unsigned arithmetic */
+    atomic_store_explicit(&rb.head, SIZE_MAX - 2u, memory_order_relaxed);
+    atomic_store_explicit(&rb.tail, SIZE_MAX - 2u, memory_order_relaxed);
+    TEST_ASSERT(keel_ringbuf_avail(&rb) == 0u);
+    TEST_ASSERT(keel_ringbuf_free(&rb) == 8u);
+    TEST_ASSERT(keel_ringbuf_write(&rb, msg, 5u) == 5u);
+    TEST_ASSERT(keel_ringbuf_avail(&rb) == 5u);
+    TEST_ASSERT(keel_ringbuf_free(&rb) == 3u);
+    TEST_ASSERT(keel_ringbuf_push(&rb, 0xEEu) == KEEL_OK);
+    TEST_ASSERT(keel_ringbuf_avail(&rb) == 6u);
+    TEST_ASSERT(keel_ringbuf_read(&rb, out, 5u) == 5u);
+    TEST_ASSERT((out[0] == 1u) && (out[4] == 5u));
+    TEST_ASSERT(keel_ringbuf_pop(&rb, &b) == KEEL_OK);
+    TEST_ASSERT(b == 0xEEu);
+    TEST_ASSERT(keel_ringbuf_avail(&rb) == 0u);
     KEEL_IGNORE_RESULT(keel_ringbuf_init(&rb, storage, sizeof(storage)));
 }
 
@@ -493,6 +545,7 @@ static void test_time_and_osal_delay(void)
 static void test_assert_mechanism(void)
 {
     KEEL_STATIC_ASSERT(sizeof(uint32_t) == 4u, "uint32_t must be 4 bytes");
+#ifndef KEEL_SANITIZER_TSAN
     keel_assert_set_handler(test_assert_hook);
     KEEL_ASSERT(1u == 1u);
     TEST_ASSERT(g_assert_hits == 0u);
@@ -504,6 +557,7 @@ static void test_assert_mechanism(void)
     }
     TEST_ASSERT(g_assert_hits == 1u);
     keel_assert_set_handler(NULL);
+#endif
 }
 
 static void test_osal_sync(void)
@@ -556,6 +610,7 @@ static void test_osal_sync(void)
     host_time_set_fake_mode(false, 0u);
     TEST_ASSERT(host_time_init() == KEEL_OK);
 
+#ifndef KEEL_SANITIZER_TSAN
     /* Verify keel_osal_mutex_unlock triggers KEEL_ASSERT on invalid handle */
     g_assert_hits = 0u;
     keel_assert_set_handler(test_assert_hook);
@@ -566,6 +621,7 @@ static void test_osal_sync(void)
     }
     TEST_ASSERT(g_assert_hits == 1u);
     keel_assert_set_handler(NULL);
+#endif
 }
 
 #ifdef KEEL_USE_FREERTOS
@@ -593,9 +649,16 @@ static StackType_t g_conc_stack_coord[TEST_CONC_STACK_WORDS];
 
 static void test_conc_worker(void *arg)
 {
+    uint32_t prev_tick = keel_osal_get_tick_ms();
+
     KEEL_UNUSED(arg);
+    TEST_ASSERT(prev_tick >= g_pre_sched_tick_ms);
     for (uint32_t i = 0u; i < TEST_CONC_ITERS; i++)
     {
+        uint32_t cur_tick = keel_osal_get_tick_ms();
+
+        TEST_ASSERT((int32_t)(cur_tick - prev_tick) >= 0);
+        prev_tick = cur_tick;
         TEST_ASSERT(keel_osal_mutex_lock(&g_conc_mtx, 1000u) == KEEL_OK);
         g_conc_counter++;
         keel_osal_mutex_unlock(&g_conc_mtx);
@@ -682,9 +745,22 @@ static void test_conc_rb_consumer(void *arg)
 static void test_conc_coordinator(void *arg)
 {
     uint32_t post_sched_tick = keel_osal_get_tick_ms();
+    uint32_t wake_ms = post_sched_tick;
 
     KEEL_UNUSED(arg);
     TEST_ASSERT(post_sched_tick >= g_pre_sched_tick_ms);
+
+    /* Exercise post-scheduler keel_osal_delay_until() monotonic advancement */
+    keel_osal_delay_until(&wake_ms, 5u);
+    TEST_ASSERT((int32_t)(keel_osal_get_tick_ms() - post_sched_tick) >= 5);
+
+    /* Exercise post-scheduler sem_give_from_isr() path */
+    {
+        keel_osal_sem_t isr_sem;
+        TEST_ASSERT(keel_osal_sem_init(&isr_sem, 0u, 1u) == KEEL_OK);
+        TEST_ASSERT(keel_osal_sem_give_from_isr(&isr_sem) == KEEL_OK);
+        TEST_ASSERT(keel_osal_sem_take(&isr_sem, 100u) == KEEL_OK);
+    }
 
     for (uint32_t i = 0u; i < 4u; i++)
     {

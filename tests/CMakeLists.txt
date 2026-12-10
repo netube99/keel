@@ -16,6 +16,21 @@ target_link_libraries(keel_core_tests
 
 add_test(NAME keel_core_tests COMMAND keel_core_tests)
 
+# Real POSIX pthread concurrency stress tests (ringbuf SIZE_MAX wrap + log atomics under TSan)
+if(UNIX)
+    add_executable(keel_tsan_tests
+        test_keel_tsan.c
+    )
+    target_link_libraries(keel_tsan_tests
+        PRIVATE
+            project_warnings
+            keel_arch_flags
+            keel_core
+            pthread
+    )
+    add_test(NAME keel_tsan_tests COMMAND keel_tsan_tests)
+endif()
+
 # Target-specific host contract / lifecycle / module tests (optional per target)
 if(EXISTS "${KEEL_TARGET_DIR}/tests.cmake")
     include("${KEEL_TARGET_DIR}/tests.cmake")

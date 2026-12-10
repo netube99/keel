@@ -8,6 +8,7 @@
 #include "semphr.h"
 #include "task.h"
 
+#include <stdatomic.h>
 #include <stddef.h>
 
 KEEL_STATIC_ASSERT(sizeof(StaticSemaphore_t) <= sizeof(((keel_osal_mutex_t *)0)->storage),
@@ -31,8 +32,8 @@ static StackType_t g_idle_task_stack[configMINIMAL_STACK_SIZE];
 static StaticTask_t g_timer_task_tcb;
 static StackType_t g_timer_task_stack[configTIMER_TASK_STACK_DEPTH];
 #endif
-static volatile bool g_tick_offset_latched = false;
-static volatile uint32_t g_tick_offset_ms = 0u;
+static _Atomic uint32_t g_tick_offset_latched = 0u;
+static uint32_t g_tick_offset_ms = 0u;
 
 static bool osal_is_inside_isr(void)
 {
@@ -76,19 +77,21 @@ uint32_t keel_osal_get_tick_ms(void)
 {
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
     {
-        TickType_t rtos_ticks =
-            osal_is_inside_isr() ? xTaskGetTickCountFromISR() : xTaskGetTickCount();
-        if (!g_tick_offset_latched)
+        TickType_t rtos_ticks = 0u;
+
+        if (atomic_load_explicit(&g_tick_offset_latched, memory_order_acquire) == 0u)
         {
             uint32_t irq_state = keel_osal_irq_save();
-            if (!g_tick_offset_latched)
+            if (atomic_load_explicit(&g_tick_offset_latched, memory_order_relaxed) == 0u)
             {
                 uint32_t port_ms = keel_osal_port_tick_ms();
-                g_tick_offset_ms = (uint32_t)(port_ms - (uint32_t)rtos_ticks);
-                g_tick_offset_latched = true;
+                TickType_t latch_ticks = xTaskGetTickCountFromISR();
+                g_tick_offset_ms = (uint32_t)(port_ms - (uint32_t)latch_ticks);
+                atomic_store_explicit(&g_tick_offset_latched, 1u, memory_order_release);
             }
             keel_osal_irq_restore(irq_state);
         }
+        rtos_ticks = osal_is_inside_isr() ? xTaskGetTickCountFromISR() : xTaskGetTickCount();
         return (uint32_t)(g_tick_offset_ms + (uint32_t)rtos_ticks);
     }
     return keel_osal_port_tick_ms();

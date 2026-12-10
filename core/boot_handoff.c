@@ -161,6 +161,57 @@ bool keel_boot_handoff_decode_raw(const uint8_t *buf, size_t buf_cap, keel_boot_
     return true;
 }
 
+bool keel_boot_slot_validate(const keel_boot_slot_view_t *view, keel_fw_info_t *out_info)
+{
+    keel_fw_info_t info;
+    uint32_t slot_end = 0u;
+
+    if ((view == NULL) || (view->fw_info_raw == NULL))
+    {
+        return false;
+    }
+    if ((view->vtor_align == 0u) || ((view->vtor_align & (view->vtor_align - 1u)) != 0u))
+    {
+        return false;
+    }
+    if (((view->slot_origin & (view->vtor_align - 1u)) != 0u) ||
+        (view->slot_size <= view->fw_info_offset) ||
+        (view->slot_origin > (UINT32_MAX - view->slot_size)))
+    {
+        return false;
+    }
+
+    slot_end = view->slot_origin + view->slot_size;
+
+    if ((view->ram_end <= view->ram_origin) || (view->initial_sp <= view->ram_origin) ||
+        (view->initial_sp > view->ram_end) || ((view->initial_sp & 7u) != 0u))
+    {
+        return false;
+    }
+    if (((view->reset_handler & 1u) == 0u) || (view->reset_handler < view->slot_origin) ||
+        (view->reset_handler >= slot_end))
+    {
+        return false;
+    }
+
+    if (!keel_fw_info_decode_raw(view->fw_info_raw, view->fw_info_cap, &info))
+    {
+        return false;
+    }
+    if ((info.fw_id == 0u) ||
+        ((view->expected_fw_id != 0u) && (info.fw_id != view->expected_fw_id)) ||
+        (info.image_origin != view->slot_origin))
+    {
+        return false;
+    }
+
+    if (out_info != NULL)
+    {
+        *out_info = info;
+    }
+    return true;
+}
+
 uint32_t keel_boot_token_encode(const keel_boot_token_t *tok)
 {
     uint32_t word = ((uint32_t)KEEL_BOOT_TOKEN_MAGIC) << 16u;

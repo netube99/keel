@@ -1,7 +1,10 @@
 # Scoped compiler warning & reproducibility targets for project-owned code (BARR-C:2018 alignment).
 # Never apply globally; link explicitly to self-written targets only.
 
+include(CheckCCompilerFlag)
+
 option(ENABLE_WERROR "Treat compiler warnings as errors on project targets" OFF)
+option(ENABLE_ANALYZER "Enable GCC -fanalyzer static analysis on project targets" OFF)
 set(KEEL_STACK_USAGE_LIMIT "" CACHE STRING "Optional per-function stack usage limit override (bytes)")
 
 # Reproducible build path mapping (strips host absolute paths from __FILE__ & debug info).
@@ -46,6 +49,17 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             -Wduplicated-cond
             -fstack-usage
         )
+        if(ENABLE_ANALYZER AND (NOT DEFINED KEEL_SANITIZER OR KEEL_SANITIZER STREQUAL "none"))
+            target_compile_options(project_warnings INTERFACE
+                $<$<COMPILE_LANGUAGE:C>:-fanalyzer>
+            )
+            check_c_compiler_flag("-Wno-analyzer-infinite-loop" KEEL_HAS_NO_ANALYZER_INFINITE_LOOP)
+            if(KEEL_HAS_NO_ANALYZER_INFINITE_LOOP)
+                target_compile_options(project_warnings INTERFACE
+                    $<$<COMPILE_LANGUAGE:C>:-Wno-analyzer-infinite-loop>
+                )
+            endif()
+        endif()
         if(NOT DEFINED KEEL_SANITIZER OR KEEL_SANITIZER STREQUAL "none")
             if(NOT "${KEEL_STACK_USAGE_LIMIT}" STREQUAL "")
                 target_compile_options(project_warnings INTERFACE

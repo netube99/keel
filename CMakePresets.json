@@ -58,11 +58,39 @@
       }
     },
     {
+      "name": "host_sim_demo_freertos_asan",
+      "displayName": "Host Simulation Demo App FreeRTOS ASan + UBSan (rev 1_0)",
+      "inherits": "_base_host",
+      "cacheVariables": {
+        "KEEL_TARGET": "demo_app",
+        "KEEL_OSAL_BACKEND": "freertos",
+        "KEEL_SANITIZER": "asan"
+      }
+    },
+    {
+      "name": "host_sim_demo_tsan",
+      "displayName": "Host Simulation Demo App ThreadSanitizer Concurrency (rev 1_0)",
+      "inherits": "_base_host",
+      "cacheVariables": {
+        "KEEL_TARGET": "demo_app",
+        "KEEL_SANITIZER": "tsan"
+      }
+    },
+    {
       "name": "host_sim_demo_boot",
       "displayName": "Host Simulation Demo Bootloader (rev 1_0)",
       "inherits": "_base_host",
       "cacheVariables": {
         "KEEL_TARGET": "demo_boot"
+      }
+    },
+    {
+      "name": "host_sim_demo_boot_asan",
+      "displayName": "Host Simulation Demo Bootloader ASan + UBSan (rev 1_0)",
+      "inherits": "_base_host",
+      "cacheVariables": {
+        "KEEL_TARGET": "demo_boot",
+        "KEEL_SANITIZER": "asan"
       }
     },
     {
@@ -106,7 +134,10 @@
     { "name": "host_sim_demo", "configurePreset": "host_sim_demo" },
     { "name": "host_sim_demo_freertos", "configurePreset": "host_sim_demo_freertos" },
     { "name": "host_sim_demo_asan", "configurePreset": "host_sim_demo_asan" },
+    { "name": "host_sim_demo_freertos_asan", "configurePreset": "host_sim_demo_freertos_asan" },
+    { "name": "host_sim_demo_tsan", "configurePreset": "host_sim_demo_tsan" },
     { "name": "host_sim_demo_boot", "configurePreset": "host_sim_demo_boot" },
+    { "name": "host_sim_demo_boot_asan", "configurePreset": "host_sim_demo_boot_asan" },
     { "name": "host_sim_demo_app_b", "configurePreset": "host_sim_demo_app_b" },
     { "name": "demo_at_start_l021_standalone", "configurePreset": "demo_at_start_l021_standalone" },
     { "name": "demo_at_start_l021_boot", "configurePreset": "demo_at_start_l021_boot" },
