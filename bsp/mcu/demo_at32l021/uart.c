@@ -1,5 +1,5 @@
 #include "mcu_port.h"
-#include "core/osal_port.h"
+#include "core/keel_osal_port.h"
 
 #define UART_EMERGENCY_POLL_LIMIT 50000u
 
@@ -75,7 +75,7 @@ static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag, uint32_t sta
 {
     while (usart_flag_get(usart, flag) == RESET)
     {
-        if ((timeout_ms == 0u) || ((uint32_t)(osal_port_tick_ms() - start) >= timeout_ms))
+        if ((timeout_ms == 0u) || ((uint32_t)(keel_osal_port_tick_ms() - start) >= timeout_ms))
         {
             return KEEL_ERR_TIMEOUT;
         }
@@ -86,7 +86,7 @@ static keel_err_t wait_usart_flag(usart_type *usart, uint32_t flag, uint32_t sta
 keel_err_t at32l021_uart_write(const at32l021_uart_cfg_t *cfg, const uint8_t *data, size_t len,
                                uint32_t timeout_ms)
 {
-    uint32_t start = osal_port_tick_ms();
+    uint32_t start = keel_osal_port_tick_ms();
     keel_err_t err = KEEL_OK;
 
     if ((cfg == NULL) || (cfg->usart == NULL) || (data == NULL))

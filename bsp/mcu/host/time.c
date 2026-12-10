@@ -1,5 +1,5 @@
 #include "host_port.h"
-#include "core/osal_port.h"
+#include "core/keel_osal_port.h"
 
 #include <errno.h>
 #include <time.h>
@@ -32,7 +32,7 @@ void host_time_idle_step(void)
         g_fake_ms++;
         return;
     }
-    osal_port_delay_ms(1u);
+    keel_osal_port_delay_ms(1u);
 }
 
 keel_err_t host_time_init(void)
@@ -45,7 +45,7 @@ keel_err_t host_time_init(void)
     return KEEL_OK;
 }
 
-uint32_t osal_port_tick_ms(void)
+uint32_t keel_osal_port_tick_ms(void)
 {
     struct timespec now;
 
@@ -64,7 +64,7 @@ uint32_t osal_port_tick_ms(void)
     return (uint32_t)(timespec_to_ms(&now) - timespec_to_ms(&g_start_ts));
 }
 
-void osal_port_delay_ms(uint32_t ms)
+void keel_osal_port_delay_ms(uint32_t ms)
 {
     struct timespec req;
 

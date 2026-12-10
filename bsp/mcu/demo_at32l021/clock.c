@@ -7,14 +7,14 @@
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
 extern uint32_t _isr_vector_start[];
 extern void __real_SystemInit(void);
-CORE_USED void __wrap_SystemInit(void);
+KEEL_USED void __wrap_SystemInit(void);
 
 /*
  * Read-only vendor system_at32l021.c hardcodes SCB->VTOR = FLASH_BASE | 0x0.
  * Wrapping SystemInit restores VTOR to the active image's linked vector table
  * immediately after vendor early init, keeping third_party/ strictly read-only.
  */
-CORE_USED void __wrap_SystemInit(void)
+KEEL_USED void __wrap_SystemInit(void)
 {
     __real_SystemInit();
     SCB->VTOR = (uint32_t)(uintptr_t)&_isr_vector_start[0];
@@ -33,41 +33,55 @@ static keel_err_t wait_crm_flag(uint32_t flag, uint32_t max_polls)
     return (crm_flag_get(flag) == SET) ? KEEL_OK : KEEL_ERR_TIMEOUT;
 }
 
-keel_err_t at32l021_port_clock_init_80mhz(at32l021_clk_src_t *out_src)
+keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_clk_src_t *out_src)
 {
     keel_err_t err = KEEL_OK;
     uint32_t count = CLOCK_POLL_TIMEOUT;
-    at32l021_clk_src_t src = AT32L021_CLK_SRC_HEXT;
+    at32l021_clk_src_t src = AT32L021_CLK_SRC_HICK_FALLBACK;
 
+    if (cfg == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    at32l021_port_reset_latch_early();
     crm_reset();
 
-    /* 2 wait states required for 80 MHz HCLK on AT32L021 */
-    flash_psr_set(FLASH_WAIT_CYCLE_2);
+    flash_psr_set(cfg->flash_wait_cycles);
 
     crm_periph_clock_enable(CRM_PWC_PERIPH_CLOCK, TRUE);
-    pwc_ldo_output_voltage_set(PWC_LDO_OUTPUT_1V2);
+    pwc_ldo_output_voltage_set(cfg->ldo_voltage);
 
-    /* Try external 8 MHz crystal (HEXT), fall back to internal 8 MHz HICK */
-    crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, TRUE);
-    err = wait_crm_flag(CRM_HEXT_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
+    if (cfg->use_hext)
+    {
+        crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, TRUE);
+        err = wait_crm_flag(CRM_HEXT_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
+    }
+    else
+    {
+        err = KEEL_ERR_NOT_SUPPORTED;
+    }
 
     if (err == KEEL_OK)
     {
         src = AT32L021_CLK_SRC_HEXT;
-        crm_pll_config(CRM_PLL_SOURCE_HEXT, CRM_PLL_MULT_10);
+        crm_pll_config(CRM_PLL_SOURCE_HEXT, cfg->hext_pll_mult);
     }
     else
     {
         src = AT32L021_CLK_SRC_HICK_FALLBACK;
-        crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
+        if (cfg->use_hext)
+        {
+            crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
+        }
         crm_clock_source_enable(CRM_CLOCK_SOURCE_HICK, TRUE);
         err = wait_crm_flag(CRM_HICK_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
         if (err != KEEL_OK)
         {
             return err;
         }
-        /* crm_pll_config(CRM_PLL_SOURCE_HICK) uses HICK/2 (4 MHz) -> x20 = 80 MHz */
-        crm_pll_config(CRM_PLL_SOURCE_HICK, CRM_PLL_MULT_20);
+        /* crm_pll_config(CRM_PLL_SOURCE_HICK) feeds HICK/2 (4 MHz) into PLL */
+        crm_pll_config(CRM_PLL_SOURCE_HICK, cfg->hick_div2_pll_mult);
     }
 
     crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL, TRUE);
@@ -123,7 +137,7 @@ void at32l021_port_clock_deinit_hick(void)
     system_core_clock_update();
 }
 
-uint32_t bsp_cpu_clock_hz(void)
+uint32_t keel_bsp_cpu_clock_hz(void)
 {
     return system_core_clock;
 }

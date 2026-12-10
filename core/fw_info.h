@@ -10,20 +10,20 @@ extern "C"
 {
 #endif
 
-#define FW_INFO_MAGIC 0x4B45454Cu /* "KEEL" */
-#define FW_INFO_ABI_MAJOR 1u
-#define FW_INFO_MIN_SIZE 24u
-#define FW_INFO_V1_SIZE 128u
+#define KEEL_FW_INFO_MAGIC 0x4B45454Cu /* "KEEL" */
+#define KEEL_FW_INFO_ABI_MAJOR 1u
+#define KEEL_FW_INFO_MIN_SIZE 24u
+#define KEEL_FW_INFO_V1_SIZE 128u
 
 /* Well-known firmware role IDs (products may define additional IDs >= 3u) */
-#define FW_ID_BOOT 1u
-#define FW_ID_APP 2u
+#define KEEL_FW_ID_BOOT 1u
+#define KEEL_FW_ID_APP 2u
 
 /**
  * @brief Check whether a decoded firmware metadata record contains @p field.
  */
-#define FW_INFO_HAS_FIELD(info, field) \
-    ((info)->struct_size >= (uint16_t)(offsetof(fw_info_t, field) + sizeof((info)->field)))
+#define KEEL_FW_INFO_HAS_FIELD(info, field) \
+    ((info)->struct_size >= (uint16_t)(offsetof(keel_fw_info_t, field) + sizeof((info)->field)))
 
 /**
  * @brief Build-time read-only firmware metadata linked into the .fw_info section.
@@ -50,12 +50,12 @@ typedef struct
     char git_hash[12];
     char build_type[16];
     char build_time[24];
-} fw_info_t;
+} keel_fw_info_t;
 
 /**
  * @brief Return a pointer to the immutable firmware metadata record.
  */
-const fw_info_t *fw_info_get(void);
+const keel_fw_info_t *keel_fw_info_get(void);
 
 /**
  * @brief Validate and decode a raw .fw_info buffer with forward/backward size handling.
@@ -64,7 +64,7 @@ const fw_info_t *fw_info_get(void);
  * zero-initializes missing trailing fields for shorter peers, and forces NUL termination
  * on all 6 fixed-length string fields.
  */
-bool fw_info_decode_raw(const uint8_t *buf, size_t buf_cap, fw_info_t *out_info);
+bool keel_fw_info_decode_raw(const uint8_t *buf, size_t buf_cap, keel_fw_info_t *out_info);
 
 #ifdef __cplusplus
 }

@@ -7,8 +7,8 @@
 #include "core/err.h"
 #include "core/types.h"
 
-CORE_NORETURN void bsp_fatal(keel_err_t err);
-uint32_t bsp_cpu_clock_hz(void);
+KEEL_NORETURN void keel_bsp_fatal(keel_err_t err);
+uint32_t keel_bsp_cpu_clock_hz(void);
 
 #if defined(__has_include)
 #if __has_include("freertos_port_cfg.h")
@@ -61,7 +61,7 @@ uint32_t bsp_cpu_clock_hz(void);
       defined(KEEL_FREERTOS_PORT_ARM_CM4F) || defined(KEEL_FREERTOS_PORT_ARM_CM7) || \
       defined(KEEL_FREERTOS_PORT_ARM_CM33_NTZ)
 #define KEEL_FREERTOS_PORT_CORTEX_M             1
-#define configCPU_CLOCK_HZ                      ((unsigned long)bsp_cpu_clock_hz())
+#define configCPU_CLOCK_HZ                      ((unsigned long)keel_bsp_cpu_clock_hz())
 #ifndef configMINIMAL_STACK_SIZE
 #define configMINIMAL_STACK_SIZE                ((unsigned short)128)
 #endif
@@ -102,7 +102,7 @@ uint32_t bsp_cpu_clock_hz(void);
 #endif
 #elif defined(KEEL_FREERTOS_PORT_RISCV) || defined(KEEL_FREERTOS_PORT_CUSTOM)
 #ifndef configCPU_CLOCK_HZ
-#define configCPU_CLOCK_HZ                      ((unsigned long)bsp_cpu_clock_hz())
+#define configCPU_CLOCK_HZ                      ((unsigned long)keel_bsp_cpu_clock_hz())
 #endif
 #ifndef configMINIMAL_STACK_SIZE
 #define configMINIMAL_STACK_SIZE                ((unsigned short)256)
@@ -114,7 +114,7 @@ uint32_t bsp_cpu_clock_hz(void);
 #error "Unknown FreeRTOS port"
 #endif
 
-#define configASSERT(x)                         CORE_ASSERT((x) != 0)
+#define configASSERT(x)                         KEEL_ASSERT((x) != 0)
 /* clang-format on */
 
 #endif /* BSP_RTOS_FREERTOS_CONFIG_H */

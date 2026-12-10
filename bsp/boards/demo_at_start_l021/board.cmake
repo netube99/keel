@@ -11,27 +11,19 @@ keel_board_setup_diag()
 set(BOARD_MAIN_SRC "${BOARD_DIR}/main.c")
 set(BOARD_LINKER_SCRIPT "${BOARD_DIR}/at32l021c8t7.ld")
 
-# Compose keel_board from always-on board_core.c plus ONLY the domain modules declared
-# by the active target's KEEL_BOARD_MODULES (prevents App peripheral ISRs leaking into Boot).
-set(BOARD_SRCS "${BOARD_DIR}/board_core.c")
-if(DEFINED KEEL_BOARD_MODULES)
-    foreach(_mod IN LISTS KEEL_BOARD_MODULES)
-        if(_mod STREQUAL "diag")
-            list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_diag.c")
-        elseif(_mod STREQUAL "led")
-            list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_led.c")
-        elseif(_mod STREQUAL "stage_default")
-            list(APPEND BOARD_SRCS "${BOARD_DIR}/bsp_stage_default.c")
-        else()
-            message(FATAL_ERROR "Unknown KEEL_BOARD_MODULES entry '${_mod}' for board '${BOARD}'")
-        endif()
-    endforeach()
-endif()
+# Compose keel_board from minimal board_core.c plus ONLY opt-in KEEL_BOARD_MODULES
+# (each module '<m>' maps to bsp_<m>.c). Prevents App/demo modules leaking into Boot or products.
+keel_board_compose_sources(BOARD_SRCS
+    CORE "${BOARD_DIR}/board_core.c"
+    MODULES diag demo_led
+)
 
 # OBJECT library guarantees board-level hooks and ISR overrides bind cleanly.
 add_library(keel_board OBJECT
     ${BOARD_SRCS}
 )
+
+keel_board_add_cortex_m_boot()
 
 target_compile_definitions(keel_board
     PRIVATE
@@ -55,7 +47,7 @@ target_link_libraries(keel_board
         ${BOARD_DIAG_LIBS}
         ${BOARD_RTOS_LIBS}
 )
-if(KEEL_TARGET_USE_DRIVERS)
+if(KEEL_TARGET_USE_DRIVERS AND TARGET keel_drivers)
     target_link_libraries(keel_board PUBLIC keel_drivers)
 endif()
 

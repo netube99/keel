@@ -1,5 +1,5 @@
 #include "host_port.h"
-#include "core/osal_port.h"
+#include "core/keel_osal_port.h"
 
 #include <sched.h>
 #include <stddef.h>
@@ -19,24 +19,24 @@ bool host_osal_is_irq_masked(void)
     return g_irq_masked;
 }
 
-uint32_t osal_port_irq_save(void)
+uint32_t keel_osal_port_irq_save(void)
 {
     uint32_t prev = g_irq_masked ? 1u : 0u;
     g_irq_masked = true;
     return prev;
 }
 
-void osal_port_irq_restore(uint32_t state)
+void keel_osal_port_irq_restore(uint32_t state)
 {
     g_irq_masked = (state != 0u);
 }
 
-void osal_port_idle(void)
+void keel_osal_port_idle(void)
 {
     host_time_idle_step();
 }
 
-void osal_port_wfi_from_irq_disabled(uint32_t saved_state)
+void keel_osal_port_wfi_from_irq_disabled(uint32_t saved_state)
 {
     bool was_masked = g_irq_masked;
 

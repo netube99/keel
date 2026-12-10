@@ -3,9 +3,9 @@
 #endif
 
 #include KEEL_CMSIS_HEADER
-#include "bsp/bsp.h"
+#include "bsp/keel_bsp.h"
 #include "cortex_m.h"
-#include "core/crc32.h"
+#include "core/crc.h"
 #include "core/fw_info.h"
 #include "core/types.h"
 
@@ -37,24 +37,24 @@ typedef struct
     uint32_t crc32;
 } fault_record_t;
 
-CORE_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit inside 64 B RAM_FAULT");
+KEEL_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit inside 64 B RAM_FAULT");
 
-static fault_record_t g_fault_rec CORE_USED CORE_SECTION(".ram_fault");
+static fault_record_t g_fault_rec KEEL_USED KEEL_SECTION(".ram_fault");
 
 void cortex_m_hardfault_save(const uint32_t *frame);
 
-CORE_WEAK void bsp_fault_emergency_hook(void)
+KEEL_WEAK void keel_bsp_fault_emergency_hook(void)
 {
 }
 
 static void fault_finalize_and_flush(void)
 {
-    const fw_info_t *info = fw_info_get();
+    const keel_fw_info_t *info = keel_fw_info_get();
 
     g_fault_rec.owner_fw_id = (info != NULL) ? (uint32_t)info->fw_id : 0u;
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
-    g_fault_rec.crc32 = core_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
+    g_fault_rec.crc32 = keel_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
 
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
     SCB_CleanDCache_by_Addr((uint32_t *)&g_fault_rec, (int32_t)sizeof(g_fault_rec));
@@ -79,8 +79,8 @@ static void fault_capture_scb_regs(void)
 
 void NMI_Handler(void)
 {
-    bsp_fault_emergency_hook();
-    g_fault_rec.type = (uint32_t)BSP_FAULT_NMI;
+    keel_bsp_fault_emergency_hook();
+    g_fault_rec.type = (uint32_t)KEEL_BSP_FAULT_NMI;
     g_fault_rec.pc = 0u;
     g_fault_rec.lr = 0u;
     g_fault_rec.psr = 0u;
@@ -91,14 +91,14 @@ void NMI_Handler(void)
     NVIC_SystemReset();
 }
 
-CORE_USED void cortex_m_hardfault_save(const uint32_t *frame)
+KEEL_USED void cortex_m_hardfault_save(const uint32_t *frame)
 {
     uintptr_t addr = (uintptr_t)frame;
     uintptr_t sram_start = (uintptr_t)_sram_start;
     uintptr_t sram_end = (uintptr_t)_sram_end;
 
-    bsp_fault_emergency_hook();
-    g_fault_rec.type = (uint32_t)BSP_FAULT_EXCEPTION;
+    keel_bsp_fault_emergency_hook();
+    g_fault_rec.type = (uint32_t)KEEL_BSP_FAULT_EXCEPTION;
     g_fault_rec.sp = (uint32_t)addr;
     g_fault_rec.err = (int32_t)KEEL_ERR_FAIL;
     fault_capture_scb_regs();
@@ -157,7 +157,7 @@ void PendSV_Handler(void)
 }
 #endif
 
-static bool fault_read_impl(bsp_fault_info_t *out_info, bool clear_record)
+static bool fault_read_impl(keel_bsp_fault_info_t *out_info, bool clear_record)
 {
     uint32_t expected_crc = 0u;
 
@@ -166,7 +166,7 @@ static bool fault_read_impl(bsp_fault_info_t *out_info, bool clear_record)
         return false;
     }
 
-    expected_crc = core_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
+    expected_crc = keel_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
     if (g_fault_rec.crc32 != expected_crc)
     {
         if (clear_record)
@@ -179,7 +179,7 @@ static bool fault_read_impl(bsp_fault_info_t *out_info, bool clear_record)
 
     if (out_info != NULL)
     {
-        out_info->type = (bsp_fault_type_t)g_fault_rec.type;
+        out_info->type = (keel_bsp_fault_type_t)g_fault_rec.type;
         out_info->owner_fw_id = (uint16_t)g_fault_rec.owner_fw_id;
         out_info->pc = g_fault_rec.pc;
         out_info->ra = g_fault_rec.lr;
@@ -210,23 +210,23 @@ static bool fault_read_impl(bsp_fault_info_t *out_info, bool clear_record)
     return true;
 }
 
-bool bsp_peek_fault(bsp_fault_info_t *out_info)
+bool keel_bsp_peek_fault(keel_bsp_fault_info_t *out_info)
 {
     return fault_read_impl(out_info, false);
 }
 
-bool bsp_last_fault(bsp_fault_info_t *out_info)
+bool keel_bsp_last_fault(keel_bsp_fault_info_t *out_info)
 {
     return fault_read_impl(out_info, true);
 }
 
-CORE_NORETURN void bsp_fatal(keel_err_t err)
+KEEL_NORETURN void keel_bsp_fatal(keel_err_t err)
 {
     uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
 
     __disable_irq();
-    bsp_fault_emergency_hook();
-    g_fault_rec.type = (uint32_t)BSP_FAULT_FATAL;
+    keel_bsp_fault_emergency_hook();
+    g_fault_rec.type = (uint32_t)KEEL_BSP_FAULT_FATAL;
     g_fault_rec.pc = 0u;
     g_fault_rec.lr = caller_lr;
     g_fault_rec.psr = 0u;

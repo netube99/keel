@@ -12,6 +12,7 @@ set(KEEL_PHYS_RAM_SIZE      0x00002400) # 9 KB
 set(KEEL_FAULT_RAM_SIZE     0x00000040) # 64 B: always pinned for crash persistence
 set(KEEL_HANDOFF_RAM_SIZE   0x00000080) # 128 B: Boot <-> App handoff (0 B in standalone)
 
-# Multi-firmware slots (products adding app2/kv simply split the app region here)
-keel_mem_define_slot(boot ORIGIN 0x08000000 SIZE 0x00003000 EXEC FW_ID 1) # 12 KB bootloader
-keel_mem_define_slot(app  ORIGIN 0x08003000 SIZE 0x0000D000 EXEC FW_ID 2) # 52 KB primary app
+# Multi-firmware slots (products adding app_b/kv simply split the app region here;
+# SLOT_ID uniquely addresses physical slots while FW_ID may repeat for homogenous A/B OTA)
+keel_mem_define_slot(boot ORIGIN 0x08000000 SIZE 0x00003000 EXEC SLOT_ID 1 FW_ID 1) # 12 KB bootloader
+keel_mem_define_slot(app  ORIGIN 0x08003000 SIZE 0x0000D000 EXEC SLOT_ID 2 FW_ID 2) # 52 KB primary app

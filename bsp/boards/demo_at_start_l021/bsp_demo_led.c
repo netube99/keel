@@ -1,5 +1,4 @@
-#include "bsp/bsp.h"
-#include "board_internal.h"
+#include "bsp/demo_led.h"
 #include "board_rev_cfg.h"
 #include "mcu_port.h"
 
@@ -88,44 +87,44 @@ static keel_err_t board_led_pin_toggle(void *ctx)
     return KEEL_OK;
 }
 
-static const drv_led_ops_t g_board_led_ops = {
+static const demo_led_ops_t g_board_led_ops = {
     .init = board_led_pin_init,
     .write = board_led_pin_write,
     .toggle = board_led_pin_toggle,
 };
 
-static drv_led_t g_hb_led = {
+static demo_led_t g_hb_led = {
     .ops = &g_board_led_ops,
     .ctx = &g_hb_led_pin,
     .active_low = BOARD_HB_LED_ACTIVE_LOW,
     .is_on = false,
 };
 
-static drv_led_t g_st_led = {
+static demo_led_t g_st_led = {
     .ops = &g_board_led_ops,
     .ctx = &g_st_led_pin,
     .active_low = BOARD_ST_LED_ACTIVE_LOW,
     .is_on = false,
 };
 
-keel_err_t board_led_init_all(void)
+keel_err_t demo_bsp_led_init(void)
 {
-    keel_err_t err = drv_led_init(&g_hb_led);
+    keel_err_t err = demo_led_init(&g_hb_led);
     if (err != KEEL_OK)
     {
         return err;
     }
 
-    err = drv_led_init(&g_st_led);
+    err = demo_led_init(&g_st_led);
     if (err != KEEL_OK)
     {
         return err;
     }
 
-    return drv_led_set(&g_st_led, true);
+    return demo_led_set(&g_st_led, true);
 }
 
-drv_led_t *bsp_heartbeat_led(void)
+demo_led_t *demo_bsp_heartbeat_led(void)
 {
     return &g_hb_led;
 }

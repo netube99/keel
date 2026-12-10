@@ -29,9 +29,16 @@ GITMODULE_PATH_RE = re.compile(r"^\s*path\s*=\s*(\S+)", re.MULTILINE)
 THIRD_PARTY_REF_RE = re.compile(r"third_party/[A-Za-z0-9_.-]+")
 MCU_CMAKE_REF_RE = re.compile(r"bsp/mcu/[A-Za-z0-9_./-]+/mcu\.cmake")
 
-# Strict C17 standard headers (+ <atomic> for C++17 ringbuf.h interop guard)
-BSP_DOMAIN_HEADER_RE = re.compile(r"^bsp/bsp(?:_[a-z0-9_]+)?\.h$")
+# Hardware-free BSP contract header patterns:
+# - bsp/keel_*.h : keel infrastructure hardware contracts (core/ only, zero drivers/demo)
+# - bsp/bsp_*.h  : product custom hardware contracts (core/ + non-demo drivers/)
+# - bsp/demo_*.h : demo-only hardware contracts (isolated to demo_* consumers)
+KEEL_BSP_HEADER_RE = re.compile(r"^bsp/keel_[a-z0-9_]+\.h$")
+PRODUCT_BSP_HEADER_RE = re.compile(r"^bsp/bsp(?:_[a-z0-9_]+)?\.h$")
+DEMO_BSP_HEADER_RE = re.compile(r"^bsp/demo_[a-z0-9_]+\.h$")
 SU_LINE_RE = re.compile(r"^(.+?):(\d+):(\d+):(.+?)\t(\d+)\t(\S+)$")
+
+# Strict C17 standard headers (+ <atomic> for C++17 ringbuf.h interop guard)
 C17_STD_HEADERS = {
     "assert.h",
     "complex.h",
@@ -72,7 +79,7 @@ CORE_GENERATED_HEADERS = {
 # Portable standalone third-party headers explicitly permitted in middleware/
 PORTABLE_MIDDLEWARE_HEADERS: set[str] = set()
 
-# FreeRTOS native headers permitted ONLY in Zone B (app/ and middleware/rtos/)
+# FreeRTOS native headers permitted ONLY in Zone B (targets/<t>/ and middleware/rtos/)
 FREERTOS_NATIVE_HEADERS = {
     "FreeRTOS.h",
     "task.h",
@@ -100,10 +107,26 @@ class PresetInfo:
     board: str
     board_rev: str
     target: str
+    memory_slot: str
     osal_backend: str
     diag_backend: str
     sanitizer: str
     toolchain_file: Path | None
+
+
+def _is_demo_path(rel_posix: str) -> bool:
+    """Return True if a project-relative path belongs to isolated demo_* reference code."""
+    parts = rel_posix.split("/")
+    for part in parts:
+        if part.startswith("demo_") or part.startswith("bsp_demo_") or part.startswith("test_demo_"):
+            return True
+    return False
+
+
+def _is_demo_include(inc_norm: str) -> bool:
+    """Return True if an #include path references any demo_* header."""
+    parts = inc_norm.split("/")
+    return any(p.startswith("demo_") for p in parts)
 
 
 def _default_target_name() -> str:
@@ -112,7 +135,7 @@ def _default_target_name() -> str:
         found = sorted(
             p.name
             for p in targets_root.iterdir()
-            if p.is_dir() and (p / "target.cmake").exists()
+            if p.is_dir() and (p / "target.cmake").exists() and not p.name.startswith("demo_")
         )
         if len(found) == 1:
             return found[0]
@@ -120,7 +143,7 @@ def _default_target_name() -> str:
             return "app"
         if found:
             return found[0]
-    return "app"
+    return "demo_app"
 
 
 def _parse_target_policy(target_name: str) -> TargetPolicy:
@@ -150,6 +173,17 @@ def _parse_target_policy(target_name: str) -> TargetPolicy:
         use_middleware=use_middleware,
         allow_freertos=allow_freertos,
     )
+
+
+def _target_default_slot(target_name: str) -> str:
+    cmake_path = ROOT_DIR / "targets" / target_name / "target.cmake"
+    if not cmake_path.exists():
+        return "standalone"
+    text = cmake_path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"set\(\s*KEEL_TARGET_DEFAULT_SLOT\s+([^\s\)]+)", text)
+    if m:
+        return m.group(1).strip('"\'')
+    return "standalone"
 
 
 def _expand_preset_vars(value: str, preset_name: str) -> str:
@@ -212,6 +246,9 @@ def discover_presets() -> list[PresetInfo]:
         cache = entry.get("cacheVariables", {})
         raw_tc = cache.get("CMAKE_TOOLCHAIN_FILE")
         target_name = str(cache.get("KEEL_TARGET", "")).strip() or _default_target_name()
+        mem_slot = str(cache.get("KEEL_MEMORY_SLOT", "")).strip() or _target_default_slot(
+            target_name
+        )
         result.append(
             PresetInfo(
                 name=name,
@@ -219,6 +256,7 @@ def discover_presets() -> list[PresetInfo]:
                 board=str(cache.get("BOARD", "host_sim")),
                 board_rev=str(cache.get("BOARD_REV", "1_0")),
                 target=target_name,
+                memory_slot=mem_slot,
                 osal_backend=str(cache.get("KEEL_OSAL_BACKEND", "baremetal")),
                 diag_backend=str(cache.get("KEEL_DIAG_BACKEND", "uart")),
                 sanitizer=str(cache.get("KEEL_SANITIZER", "none")),
@@ -305,9 +343,10 @@ def find_primary_host_preset(presets: list[PresetInfo]) -> PresetInfo | None:
         and p.sanitizer == "none"
         and preset_skip_reason(p) is None
     ]
-    for p in eligible_host:
-        if p.name == "host_sim":
-            return p
+    for preferred in ("host_sim", "host_sim_demo"):
+        for p in eligible_host:
+            if p.name == preferred:
+                return p
     return eligible_host[0] if eligible_host else None
 
 
@@ -404,7 +443,10 @@ def _is_include_allowed(
         return False
     if delim == "<" and inc_norm in C17_STD_HEADERS:
         return True
-    if inc_norm == "core/osal_port.h":
+    # Strict demo_* isolation: non-demo files may NEVER include any demo_* header.
+    if not _is_demo_path(rel_posix) and _is_demo_include(inc_norm):
+        return False
+    if inc_norm == "core/keel_osal_port.h":
         return rel_posix == "core/osal.c"
     if top_layer == "core":
         return inc_norm.startswith("core/") or inc_norm in CORE_GENERATED_HEADERS
@@ -420,16 +462,27 @@ def _is_include_allowed(
             and rel_posix.startswith("middleware/rtos/")
             and inc_norm in FREERTOS_NATIVE_HEADERS
         )
-    if top_layer == "bsp_contract":
+    if top_layer == "bsp_keel_contract":
+        # Base keel_* BSP contracts must stay pure infrastructure (core/ + bsp/keel_*.h only).
+        return inc_norm.startswith("core/") or KEEL_BSP_HEADER_RE.match(inc_norm) is not None
+    if top_layer == "bsp_product_contract":
         return (
             inc_norm.startswith(("core/", "drivers/"))
-            or BSP_DOMAIN_HEADER_RE.match(inc_norm) is not None
+            or KEEL_BSP_HEADER_RE.match(inc_norm) is not None
+            or PRODUCT_BSP_HEADER_RE.match(inc_norm) is not None
+        )
+    if top_layer == "bsp_demo_contract":
+        return (
+            inc_norm.startswith(("core/", "drivers/"))
+            or KEEL_BSP_HEADER_RE.match(inc_norm) is not None
+            or DEMO_BSP_HEADER_RE.match(inc_norm) is not None
         )
     if top_layer == "targets":
         parts = rel_posix.split("/")
         if len(parts) < 3:
             return False
         tname = parts[1]
+        is_demo_target = tname.startswith("demo_")
         policy = (
             target_policies.get(tname, TargetPolicy())
             if target_policies is not None
@@ -437,7 +490,11 @@ def _is_include_allowed(
         )
         if inc_norm.startswith("core/") or inc_norm.startswith(f"targets/{tname}/"):
             return True
-        if BSP_DOMAIN_HEADER_RE.match(inc_norm) is not None:
+        if KEEL_BSP_HEADER_RE.match(inc_norm) is not None:
+            return True
+        if is_demo_target and DEMO_BSP_HEADER_RE.match(inc_norm) is not None:
+            return True
+        if not is_demo_target and PRODUCT_BSP_HEADER_RE.match(inc_norm) is not None:
             return True
         if inc_norm.startswith("drivers/"):
             return policy.use_drivers
@@ -448,7 +505,7 @@ def _is_include_allowed(
 
 
 def check_arch_boundaries() -> int:
-    """Strict source-level whitelist DAG check across isolated layers, targets, and bsp."""
+    """Strict source-level whitelist DAG check across isolated layers, targets, demo_*, and bsp."""
     violations: list[str] = []
     has_freertos = (ROOT_DIR / "bsp" / "rtos" / "freertos").exists()
     target_policies: dict[str, TargetPolicy] = {}
@@ -478,32 +535,39 @@ def check_arch_boundaries() -> int:
     bsp_contract_files = sorted(
         p
         for p in (ROOT_DIR / "bsp").iterdir()
-        if p.is_file()
-        and (
-            BSP_DOMAIN_HEADER_RE.match(p.relative_to(ROOT_DIR).as_posix()) is not None
-            or p.suffix == ".c"
-        )
+        if p.is_file() and p.suffix in C_EXTENSIONS
     )
     for path in bsp_contract_files:
         rel = path.relative_to(ROOT_DIR)
         rel_posix = rel.as_posix()
+        if path.name.startswith("keel_"):
+            contract_kind = "bsp_keel_contract"
+        elif path.name.startswith("demo_"):
+            contract_kind = "bsp_demo_contract"
+        else:
+            contract_kind = "bsp_product_contract"
         clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
         for match in INCLUDE_RE.finditer(clean_text):
             delim, raw_inc = match.group(1), match.group(2)
             inc_norm = posixpath.normpath(raw_inc)
             if not _is_include_allowed(
-                "bsp_contract", rel_posix, inc_norm, delim, has_freertos, target_policies
+                contract_kind, rel_posix, inc_norm, delim, has_freertos, target_policies
             ):
                 violations.append(
-                    f"{rel}: include '{raw_inc}' not permitted in hardware-free bsp/ contract"
+                    f"{rel}: include '{raw_inc}' not permitted in hardware-free {contract_kind}"
                 )
 
     mcu_files = iter_self_files(("bsp/mcu",), C_EXTENSIONS)
     for path in mcu_files:
         rel = path.relative_to(ROOT_DIR)
+        rel_posix = rel.as_posix()
         clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
         for match in INCLUDE_RE.finditer(clean_text):
             inc_norm = posixpath.normpath(match.group(2))
+            if not _is_demo_path(rel_posix) and _is_demo_include(inc_norm):
+                violations.append(
+                    f"{rel}: non-demo bsp/mcu/ must not include demo header '{match.group(2)}'"
+                )
             if inc_norm.startswith("bsp/boards/") or inc_norm == "board_rev_cfg.h":
                 violations.append(
                     f"{rel}: bsp/mcu/ must not depend on board header '{match.group(2)}'"
@@ -516,10 +580,15 @@ def check_arch_boundaries() -> int:
     board_files = iter_self_files(("bsp/boards",), C_EXTENSIONS)
     for path in board_files:
         rel = path.relative_to(ROOT_DIR)
+        rel_posix = rel.as_posix()
         board_name = rel.parts[2] if len(rel.parts) >= 3 else ""
         clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
         for match in INCLUDE_RE.finditer(clean_text):
             inc_norm = posixpath.normpath(match.group(2))
+            if not _is_demo_path(rel_posix) and _is_demo_include(inc_norm):
+                violations.append(
+                    f"{rel}: non-demo board file must not include demo header '{match.group(2)}'"
+                )
             if inc_norm.startswith("targets/"):
                 violations.append(
                     f"{rel}: bsp/boards/ must not depend on target header '{match.group(2)}' (use core/entry.h)"
@@ -531,13 +600,29 @@ def check_arch_boundaries() -> int:
                         f"{rel}: bsp/boards/{board_name}/ must not include sibling board header '{match.group(2)}'"
                     )
 
+    test_files = iter_self_files(("tests",), {".c", ".h", ".cpp"})
+    for path in test_files:
+        rel = path.relative_to(ROOT_DIR)
+        rel_posix = rel.as_posix()
+        if _is_demo_path(rel_posix):
+            continue
+        clean_text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for match in INCLUDE_RE.finditer(clean_text):
+            inc_norm = posixpath.normpath(match.group(2))
+            if _is_demo_include(inc_norm):
+                violations.append(
+                    f"{rel}: core/non-demo test must not include demo header '{match.group(2)}'"
+                )
+
     if violations:
         print("[arch-boundary] FAILED:", file=sys.stderr)
         for v in violations:
             print(f"  {v}", file=sys.stderr)
         return 1
 
-    total_checked = len(files) + len(bsp_contract_files) + len(mcu_files) + len(board_files)
+    total_checked = (
+        len(files) + len(bsp_contract_files) + len(mcu_files) + len(board_files) + len(test_files)
+    )
     print(f"[arch-boundary] OK ({total_checked} files checked)")
     return 0
 
@@ -692,7 +777,7 @@ def run_lint(
             selected.append((preset, p_dir))
 
     self_prefixes = tuple(f"{d}/" for d in SELF_DIRS)
-    seen_keys: set[tuple[str, str, Path]] = set()
+    seen_keys: set[tuple[str, str, str, Path]] = set()
     tasks: list[tuple[str, Path, Path, list[str]]] = []
     counts_by_preset: dict[str, int] = {}
 
@@ -706,13 +791,14 @@ def run_lint(
             else None
         )
         compiler_key = cross_compiler if cross_compiler is not None else "host"
+        slot_mode = "standalone" if preset.memory_slot == "standalone" else "multi"
         extra_args = (
             _get_cross_tidy_extra_args(cross_compiler) if cross_compiler is not None else []
         )
         c_files = c_files_from_compile_db(cc_db, include_prefixes=self_prefixes)
         preset_count = 0
         for c_file in c_files:
-            dedup_key = (compiler_key, preset.osal_backend, c_file)
+            dedup_key = (compiler_key, preset.osal_backend, slot_mode, c_file)
             if dedup_key in seen_keys:
                 continue
             seen_keys.add(dedup_key)

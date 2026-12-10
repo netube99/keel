@@ -4,27 +4,29 @@
 
 #include <string.h>
 
-CORE_STATIC_ASSERT(sizeof(fw_info_t) == FW_INFO_V1_SIZE,
-                   "fw_info_t size must remain 128 bytes with zero padding");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, magic) == 0u, "fw_info_t.magic offset drifted");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, abi_major) == 4u, "fw_info_t.abi_major offset drifted");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, struct_size) == 6u, "fw_info_t.struct_size offset drifted");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, fw_id) == 8u, "fw_info_t.fw_id offset drifted");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, image_origin) == 12u,
-                   "fw_info_t.image_origin offset drifted");
-CORE_STATIC_ASSERT(offsetof(fw_info_t, target) == FW_INFO_MIN_SIZE,
-                   "fw_info_t.target offset drifted");
+KEEL_STATIC_ASSERT(sizeof(keel_fw_info_t) == KEEL_FW_INFO_V1_SIZE,
+                   "keel_fw_info_t size must remain 128 bytes with zero padding");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, magic) == 0u, "keel_fw_info_t.magic offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, abi_major) == 4u,
+                   "keel_fw_info_t.abi_major offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, struct_size) == 6u,
+                   "keel_fw_info_t.struct_size offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, fw_id) == 8u, "keel_fw_info_t.fw_id offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, image_origin) == 12u,
+                   "keel_fw_info_t.image_origin offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, target) == KEEL_FW_INFO_MIN_SIZE,
+                   "keel_fw_info_t.target offset drifted");
 
 #if defined(__APPLE__)
-#define FW_INFO_ATTR CORE_USED CORE_SECTION("__DATA,fw_info")
+#define KEEL_FW_INFO_ATTR KEEL_USED KEEL_SECTION("__DATA,fw_info")
 #else
-#define FW_INFO_ATTR CORE_USED CORE_SECTION(".fw_info")
+#define KEEL_FW_INFO_ATTR KEEL_USED KEEL_SECTION(".fw_info")
 #endif
 
-static const fw_info_t g_fw_info FW_INFO_ATTR = {
-    .magic = FW_INFO_MAGIC,
-    .abi_major = FW_INFO_ABI_MAJOR,
-    .struct_size = (uint16_t)sizeof(fw_info_t),
+static const keel_fw_info_t g_fw_info KEEL_FW_INFO_ATTR = {
+    .magic = KEEL_FW_INFO_MAGIC,
+    .abi_major = KEEL_FW_INFO_ABI_MAJOR,
+    .struct_size = (uint16_t)sizeof(keel_fw_info_t),
     .fw_id = FW_META_FW_ID,
     .hdr_reserved = 0u,
     .image_origin = FW_META_IMAGE_ORIGIN,
@@ -41,19 +43,19 @@ static const fw_info_t g_fw_info FW_INFO_ATTR = {
     .build_time = FW_META_BUILD_TIME,
 };
 
-const fw_info_t *fw_info_get(void)
+const keel_fw_info_t *keel_fw_info_get(void)
 {
     return &g_fw_info;
 }
 
-bool fw_info_decode_raw(const uint8_t *buf, size_t buf_cap, fw_info_t *out_info)
+bool keel_fw_info_decode_raw(const uint8_t *buf, size_t buf_cap, keel_fw_info_t *out_info)
 {
     uint32_t magic = 0u;
     uint16_t abi_major = 0u;
     uint16_t wire_size = 0u;
     size_t copy_len = 0u;
 
-    if ((buf == NULL) || (out_info == NULL) || (buf_cap < FW_INFO_MIN_SIZE))
+    if ((buf == NULL) || (out_info == NULL) || (buf_cap < KEEL_FW_INFO_MIN_SIZE))
     {
         return false;
     }
@@ -62,11 +64,12 @@ bool fw_info_decode_raw(const uint8_t *buf, size_t buf_cap, fw_info_t *out_info)
     (void)memcpy(&abi_major, &buf[4], sizeof(abi_major));
     (void)memcpy(&wire_size, &buf[6], sizeof(wire_size));
 
-    if ((magic != FW_INFO_MAGIC) || (abi_major != FW_INFO_ABI_MAJOR))
+    if ((magic != KEEL_FW_INFO_MAGIC) || (abi_major != KEEL_FW_INFO_ABI_MAJOR))
     {
         return false;
     }
-    if ((wire_size < FW_INFO_MIN_SIZE) || ((size_t)wire_size > buf_cap) || ((wire_size % 4u) != 0u))
+    if ((wire_size < KEEL_FW_INFO_MIN_SIZE) || ((size_t)wire_size > buf_cap) ||
+        ((wire_size % 4u) != 0u))
     {
         return false;
     }

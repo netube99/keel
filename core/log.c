@@ -5,8 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifndef LOG_LINE_BUF_SIZE
-#define LOG_LINE_BUF_SIZE 128u
+#ifndef KEEL_LOG_LINE_BUF_SIZE
+#define KEEL_LOG_LINE_BUF_SIZE 128u
 #endif
 
 #define LOG_FLAG_LEFT 0x01u
@@ -40,25 +40,25 @@ typedef struct
     uint8_t flags;
 } log_fmt_spec_t;
 
-static log_write_fn_t g_write_fn = NULL;
+static keel_log_write_fn_t g_write_fn = NULL;
 static const void *g_write_ctx = NULL;
-static log_tick_fn_t g_tick_fn = NULL;
-static log_lock_fn_t g_lock_fn = NULL;
-static log_unlock_fn_t g_unlock_fn = NULL;
+static keel_log_tick_fn_t g_tick_fn = NULL;
+static keel_log_lock_fn_t g_lock_fn = NULL;
+static keel_log_unlock_fn_t g_unlock_fn = NULL;
 static void *g_lock_ctx = NULL;
-static log_level_t g_log_level = LOG_LEVEL_INFO;
+static keel_log_level_t g_log_level = KEEL_LOG_LEVEL_INFO;
 
-static char level_char(log_level_t level)
+static char level_char(keel_log_level_t level)
 {
     switch (level)
     {
-    case LOG_LEVEL_ERROR:
+    case KEEL_LOG_LEVEL_ERROR:
         return 'E';
-    case LOG_LEVEL_WARN:
+    case KEEL_LOG_LEVEL_WARN:
         return 'W';
-    case LOG_LEVEL_INFO:
+    case KEEL_LOG_LEVEL_INFO:
         return 'I';
-    case LOG_LEVEL_DEBUG:
+    case KEEL_LOG_LEVEL_DEBUG:
         return 'D';
     default:
         return '?';
@@ -355,21 +355,21 @@ static void log_vformat(log_buf_t *out, const char *fmt, va_list *args)
     }
 }
 
-void log_init(log_write_fn_t write_fn, const void *ctx, log_tick_fn_t tick_fn)
+void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx, keel_log_tick_fn_t tick_fn)
 {
     g_write_fn = write_fn;
     g_write_ctx = ctx;
     g_tick_fn = tick_fn;
 }
 
-void log_set_lock(log_lock_fn_t lock_fn, log_unlock_fn_t unlock_fn, void *ctx)
+void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn, void *ctx)
 {
     g_lock_fn = lock_fn;
     g_unlock_fn = unlock_fn;
     g_lock_ctx = ctx;
 }
 
-void log_enter_panic_mode(log_write_fn_t emergency_sink, const void *ctx)
+void keel_log_enter_panic_mode(keel_log_write_fn_t emergency_sink, const void *ctx)
 {
     g_lock_fn = NULL;
     g_unlock_fn = NULL;
@@ -379,41 +379,41 @@ void log_enter_panic_mode(log_write_fn_t emergency_sink, const void *ctx)
         g_write_fn = emergency_sink;
         g_write_ctx = ctx;
     }
-    if (g_log_level < LOG_LEVEL_ERROR)
+    if (g_log_level < KEEL_LOG_LEVEL_ERROR)
     {
-        g_log_level = LOG_LEVEL_ERROR;
+        g_log_level = KEEL_LOG_LEVEL_ERROR;
     }
 }
 
-void log_set_level(log_level_t level)
+void keel_log_set_level(keel_log_level_t level)
 {
     g_log_level = level;
 }
 
-log_level_t log_get_level(void)
+keel_log_level_t keel_log_get_level(void)
 {
     return g_log_level;
 }
 
-void log_printf(log_level_t level, const char *tag, const char *fmt, ...)
+void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, ...)
 {
-    char buf[LOG_LINE_BUF_SIZE];
+    char buf[KEEL_LOG_LINE_BUF_SIZE];
     log_buf_t out = {
         .buf = buf,
-        .cap = LOG_LINE_BUF_SIZE - 2u,
+        .cap = KEEL_LOG_LINE_BUF_SIZE - 2u,
         .pos = 0u,
         .truncated = false,
     };
     log_fmt_spec_t tick_spec = {6u, 0u, 0u};
     uint32_t tick = 0u;
     va_list args;
-    log_write_fn_t write_fn = g_write_fn;
+    keel_log_write_fn_t write_fn = g_write_fn;
     const void *write_ctx = g_write_ctx;
-    log_lock_fn_t lock_fn = g_lock_fn;
-    log_unlock_fn_t unlock_fn = g_unlock_fn;
+    keel_log_lock_fn_t lock_fn = g_lock_fn;
+    keel_log_unlock_fn_t unlock_fn = g_unlock_fn;
     void *lock_ctx = g_lock_ctx;
 
-    if ((write_fn == NULL) || (level < LOG_LEVEL_ERROR) || (level > g_log_level))
+    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || (level > g_log_level))
     {
         return;
     }

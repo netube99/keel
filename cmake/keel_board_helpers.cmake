@@ -44,3 +44,27 @@ macro(keel_board_setup_diag)
         set(BOARD_DIAG_USE_RTT 1)
     endif()
 endmacro()
+
+# Compose board sources from always-on CORE files plus ONLY opt-in KEEL_BOARD_MODULES
+# whitelisted in MODULES (each '<mod>' resolves to ${BOARD_DIR}/bsp_<mod>.c).
+function(keel_board_compose_sources OUT_VAR)
+    cmake_parse_arguments(ARG "" "" "CORE;MODULES" ${ARGN})
+    set(_srcs ${ARG_CORE})
+    if(DEFINED KEEL_BOARD_MODULES)
+        foreach(_mod IN LISTS KEEL_BOARD_MODULES)
+            list(FIND ARG_MODULES "${_mod}" _mod_idx)
+            if(_mod_idx EQUAL -1)
+                message(FATAL_ERROR
+                    "Unknown KEEL_BOARD_MODULES entry '${_mod}' for board '${BOARD}' "
+                    "(supported: ${ARG_MODULES})"
+                )
+            endif()
+            set(_mod_file "${BOARD_DIR}/bsp_${_mod}.c")
+            if(NOT EXISTS "${_mod_file}")
+                message(FATAL_ERROR "Board module source not found: ${_mod_file}")
+            endif()
+            list(APPEND _srcs "${_mod_file}")
+        endforeach()
+    endif()
+    set(${OUT_VAR} "${_srcs}" PARENT_SCOPE)
+endfunction()

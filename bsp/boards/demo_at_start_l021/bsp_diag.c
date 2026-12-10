@@ -1,4 +1,4 @@
-#include "bsp/bsp.h"
+#include "bsp/keel_bsp.h"
 #include "board_internal.h"
 #include "board_rev_cfg.h"
 #include "mcu_port.h"
@@ -58,7 +58,7 @@ static void board_log_both_sink(const char *data, size_t len, const void *ctx)
 }
 #endif
 
-keel_err_t bsp_stage2_diag_init(void)
+keel_err_t keel_bsp_diag_init(void)
 {
 #if BOARD_DIAG_USE_UART
     keel_err_t err = at32l021_uart_init(&g_diag_uart, BOARD_DIAG_UART_BAUDRATE);
@@ -74,16 +74,16 @@ keel_err_t bsp_stage2_diag_init(void)
 #endif
 
 #if BOARD_DIAG_USE_UART && BOARD_DIAG_USE_RTT
-    log_init(board_log_both_sink, &g_diag_uart, osal_get_tick_ms);
+    keel_log_init(board_log_both_sink, &g_diag_uart, keel_osal_get_tick_ms);
 #elif BOARD_DIAG_USE_RTT
-    log_init(bsp_rtt_log_sink, NULL, osal_get_tick_ms);
+    keel_log_init(bsp_rtt_log_sink, NULL, keel_osal_get_tick_ms);
 #elif BOARD_DIAG_USE_UART
-    log_init(board_log_uart_sink, &g_diag_uart, osal_get_tick_ms);
+    keel_log_init(board_log_uart_sink, &g_diag_uart, keel_osal_get_tick_ms);
 #else
-    log_init(NULL, NULL, osal_get_tick_ms);
+    keel_log_init(NULL, NULL, keel_osal_get_tick_ms);
 #endif
 
-    log_set_level(LOG_LEVEL_INFO);
+    keel_log_set_level(KEEL_LOG_LEVEL_INFO);
     return KEEL_OK;
 }
 
@@ -98,7 +98,7 @@ void board_diag_deinit(void)
 #endif
 }
 
-void bsp_emergency_write(const char *data, size_t len)
+void keel_bsp_emergency_write(const char *data, size_t len)
 {
 #if BOARD_DIAG_USE_UART
     if (g_diag_uart_active)
@@ -110,7 +110,7 @@ void bsp_emergency_write(const char *data, size_t len)
     bsp_rtt_log_sink(data, len, NULL);
 #endif
 #if !BOARD_DIAG_USE_UART && !BOARD_DIAG_USE_RTT
-    UNUSED(data);
-    UNUSED(len);
+    KEEL_UNUSED(data);
+    KEEL_UNUSED(len);
 #endif
 }

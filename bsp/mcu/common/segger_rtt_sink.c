@@ -10,7 +10,7 @@ void bsp_rtt_init(void)
 
 void bsp_rtt_log_sink(const char *data, size_t len, const void *ctx)
 {
-    UNUSED(ctx);
+    KEEL_UNUSED(ctx);
 
     if ((data == NULL) || (len == 0u))
     {

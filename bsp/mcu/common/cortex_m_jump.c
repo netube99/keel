@@ -5,7 +5,7 @@
 #include KEEL_CMSIS_HEADER
 #include "cortex_m.h"
 
-CORE_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
+KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
 {
     const uint32_t *vec = (const uint32_t *)(uintptr_t)vector_addr;
     uint32_t initial_sp = vec[0];
