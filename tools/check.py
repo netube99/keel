@@ -293,9 +293,20 @@ def run_arch(upstream: bool = False) -> int:
     failures = [f"{label} LOC {values[key]} > {limit}"
                 for label, (limit, key) in BUDGETS.items() if values[key] > limit]
     if upstream:
+        product_set = set(product_files)
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
+            for filename in sorted(filenames):
+                rel = (Path(dirpath) / filename).relative_to(ROOT).as_posix()
+                parts = rel.split("/")
+                if (any("demo_" in part for part in parts) or _infra_bucket(rel) is not None
+                        or rel in ("tools/pre-commit", "bsp/AGENTS.md")
+                        or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")):
+                    continue
+                product_set.add(rel)
         violations.extend(
             f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
-            for rel in product_files)
+            for rel in sorted(product_set))
     if violations or failures:
         for line in violations + [f"[budget] FAILED: {line}" for line in failures]:
             print(line, file=sys.stderr)

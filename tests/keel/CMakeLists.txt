@@ -1,6 +1,6 @@
 include(CheckLanguage)
 add_library(keel_host_port OBJECT host_port.c)
-target_link_libraries(keel_host_port PUBLIC keel_core PRIVATE project_warnings keel_host_flags)
+target_link_libraries(keel_host_port PUBLIC keel_core project_warnings keel_host_flags)
 add_executable(keel_core_tests test_core.c)
 target_link_libraries(keel_core_tests
     PRIVATE project_warnings keel_host_flags keel_host_port keel_drivers keel_middleware)
