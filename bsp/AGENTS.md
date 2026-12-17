@@ -12,10 +12,10 @@ Read this before adding or modifying files under `bsp/mcu/`, `bsp/boards/`, `bsp
 
 - **Target-Scoped CMake Only**: Never call global `add_compile_definitions()` or `add_compile_options()`.
   - Export `keel_arch_flags` (`INTERFACE`) with CPU ISA/ABI flags, `--gc-sections`, `--fatal-warnings`, `--print-memory-usage`, `--build-id=sha1`, and `keel_repro_flags`.
-  - Wrap read-only `third_party/<sdk>` in a `STATIC` library with `SYSTEM PUBLIC` includes, `PRIVATE -w`, and `${BOARD_DIR}/cfg/sdk` (never `${BOARD_DIR}` root).
+  - Wrap read-only `third_party/<sdk>` in a `STATIC` library with `SYSTEM PUBLIC` includes, `PRIVATE -w`, and `${KEEL_BOARD_DIR}/cfg/sdk` (never `${KEEL_BOARD_DIR}` root).
   - Build `keel_mcu` as an `OBJECT` library so startup vectors and strong ISR overrides bind reliably without `--whole-archive` pitfalls.
 - **Chip vs Board Split**: Keep chip-intrinsic logic in `bsp/mcu/<mcu>/` (parameterized clock init with internal-oscillator fallback on crystal timeout, reset-register decoding, watchdog, peripheral helpers). Never hardcode board pinouts or crystal frequencies in `bsp/mcu/`.
-- **Opt-In Common Kits (`bsp/mcu/common/`)**: Include only kits compiled by active presets—e.g., Cortex-M fault blackbox (`cortex_m_fault.c`), atomic VTOR/MSP jump primitive (`cortex_m_jump.c`), baremetal SysTick/WFI (`cortex_m_osal.c`), and `newlib_noheap` (`-Wl,--wrap` on both `malloc/calloc/realloc/free` and `_malloc_r/_calloc_r/_realloc_r/_free_r`, plus `_sbrk` fatal trap).
+- **Opt-In Common Kits (`bsp/mcu/common/`)**: Include only kits compiled by active presets—e.g., Cortex-M fault blackbox (`cortex_m_fault.c`), atomic VTOR/MSP jump primitive (`cortex_m_jump.c`), Cortex-M IRQ/WFI (`cortex_m_port.c`) and baremetal SysTick (`cortex_m_systick.c`), and `newlib_noheap` (`-Wl,--wrap` on both `malloc/calloc/realloc/free` and `_malloc_r/_calloc_r/_realloc_r/_free_r`, plus `_sbrk` fatal trap).
 
 ## 3. Board Port, `.ld.S` Preprocessing & Linker Invariants (`bsp/boards/`)
 
@@ -24,7 +24,7 @@ Read this before adding or modifying files under `bsp/mcu/`, `bsp/boards/`, `bsp
   - Guard C17 `_Static_assert` alignment, VTOR, and non-overlap checks under `#ifndef __LINKER__`.
   - Preprocess `board.ld.S` via `${CMAKE_C_COMPILER} -E -P -x c -D__LINKER__` with `-MD -MF` `DEPFILE` tracking and attach the generated `.ld` to `LINK_DEPENDS` on the firmware target so `board_memmap.h` edits always relink.
 - **Mandatory Linker Script Invariants**:
-  1. Keep `.fw_info` (`KEEP(*(.fw_info))`) and `KEEP(*(.note.gnu.build-id))` in Flash; declare explicit `PHDRS` (`text` R|X, `data` R|W).
+  1. Keep `.fw_info` (`KEEP(*(.fw_info))`) and `KEEP(*(.note.gnu.build-id))` in Flash; declare explicit `PHDRS` (`text` R|X, `data` R|W). Anchor `.data` with a zero word, align its end to 32 B, and include `.noinit`/`.bss` in the data PHDR so no-data images (e.g., boot) still emit a non-empty RW segment.
   2. Export `_sram_start`/`_sram_end`, place `._stack (NOLOAD)` at the **bottom** of usable RAM so stack overflow triggers an immediate HardFault instead of corrupting `.bss`/`.data`, and pin 32-byte-aligned `.ram_fault (NOLOAD)` at the **top** of physical SRAM (`PHYS_RAM_ORIGIN + PHYS_RAM_SIZE - FAULT_RAM_SIZE`).
   3. Enforce critical invariants directly via `.ld` `ASSERT(...)` (e.g., `HardFault_Handler != Default_Handler`, `.ram_fault` 32-byte alignment and non-zero size, vector-table alignment).
 

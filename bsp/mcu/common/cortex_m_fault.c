@@ -41,6 +41,7 @@ KEEL_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit insid
 static fault_record_t g_fault_rec KEEL_USED KEEL_SECTION(".ram_fault");
 
 void cortex_m_hardfault_save(const uint32_t *frame);
+void cortex_m_nmi_save(const uint32_t *frame);
 
 KEEL_WEAK void keel_bsp_fault_emergency_hook(void)
 {
@@ -78,13 +79,39 @@ static uint32_t fault_active_sp(void)
     return ((__get_CONTROL() & 2u) != 0u) ? __get_PSP() : __get_MSP();
 }
 
-void NMI_Handler(void)
+KEEL_USED void cortex_m_nmi_save(const uint32_t *frame)
 {
+    uintptr_t addr = (uintptr_t)frame;
+    uint32_t pc = 0u;
+    uint32_t lr = 0u;
+    uint32_t psr = 0u;
+
     __disable_irq();
     keel_bsp_fault_emergency_hook();
-    fault_record_store((uint32_t)KEEL_BSP_FAULT_NMI, 0u, 0u, 0u, __get_MSP(), 0u,
+    /* Only trust an exception frame that is 4-byte aligned inside usable SRAM. */
+    if ((addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
+        (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u))
+    {
+        lr = frame[5];
+        pc = frame[6];
+        psr = frame[7];
+    }
+    fault_record_store((uint32_t)KEEL_BSP_FAULT_NMI, pc, lr, psr, (uint32_t)addr, 0u,
                        (int32_t)KEEL_ERR_FAIL);
     fault_reset_forever();
+}
+
+/* Reason: Cortex-M NMI vector; capture the stacked frame like HardFault without touching MSP. */
+__attribute__((naked)) void NMI_Handler(void)
+{
+    __asm volatile("movs r0, #4\n"
+                   "mov  r1, lr\n"
+                   "tst  r0, r1\n"
+                   "beq  1f\n"
+                   "mrs  r0, psp\n"
+                   "b    2f\n"
+                   "1:   mrs  r0, msp\n"
+                   "2:   b    cortex_m_nmi_save\n");
 }
 
 KEEL_USED void cortex_m_hardfault_save(const uint32_t *frame)
