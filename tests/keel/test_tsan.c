@@ -1,5 +1,5 @@
 #include "core/ringbuf.h"
-#include "tests/test_harness.h"
+#include "tests/keel/test_harness.h"
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>

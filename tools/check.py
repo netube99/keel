@@ -46,7 +46,8 @@ BUDGETS = {
     "CMakeLists.txt": (280, "root_cmake"),
     "cmake/": (300, "cmake"),
     "tools/check.py": (600, "check"),
-    "total": (4000, "total"),
+    "bsp_infra": (1250, "bsp_infra"),
+    "keel_infra": (4000, "infra_total"),
 }
 SKIP_DIRS = {".git", "build", "third_party", "tmp", ".cache", "__pycache__"}
 COUNT_SUFFIXES = {".c", ".h", ".cpp", ".py", ".cmake", ".inc"}
@@ -249,7 +250,24 @@ def _counted_files() -> dict[str, int]:
                 counts[rel.as_posix()] = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
     return counts
 
-def run_arch() -> int:
+def _infra_bucket(rel: str) -> str | None:
+    """Classify a repo-relative path into its keel infrastructure budget bucket, or None for product code."""
+    if rel.startswith("core/"):
+        return "core"
+    if rel == "CMakeLists.txt":
+        return "root_cmake"
+    if rel.startswith("cmake/") and rel.endswith(".cmake"):
+        return "cmake"
+    if rel == "tools/check.py":
+        return "check"
+    if ((rel.startswith("bsp/keel_") and rel.endswith(".h"))
+            or rel.startswith(("bsp/mcu/common/", "bsp/rtos/freertos/"))):
+        return "bsp_infra"
+    if rel.startswith("tests/keel/") or rel == "tests/CMakeLists.txt":
+        return "core_tests"
+    return None
+
+def run_arch(upstream: bool = False) -> int:
     files = iter_files(SELF_DIRS, ARCH_EXTENSIONS)
     violations: list[str] = []
     _load_target_boards()
@@ -261,18 +279,30 @@ def run_arch() -> int:
             if reason:
                 violations.append(f"{rel}: include '{match.group(2)}' not permitted by {reason}")
     counts = _counted_files()
-    core = sum(loc for rel, loc in counts.items() if rel.startswith("core/"))
-    cmake = sum(loc for rel, loc in counts.items() if rel.startswith("cmake/") and rel.endswith(".cmake"))
-    values = {"core": core, "root_cmake": counts.get("CMakeLists.txt", 0), "cmake": cmake,
-              "check": counts.get("tools/check.py", 0), "total": sum(counts.values())}
+    values = {"core": 0, "root_cmake": 0, "cmake": 0, "check": 0, "bsp_infra": 0, "core_tests": 0}
+    product_files: list[str] = []
+    product_loc = 0
+    for rel, loc in counts.items():
+        bucket = _infra_bucket(rel)
+        if bucket is None:
+            product_loc += loc
+            product_files.append(rel)
+        else:
+            values[bucket] += loc
+    values["infra_total"] = sum(values.values())
     failures = [f"{label} LOC {values[key]} > {limit}"
                 for label, (limit, key) in BUDGETS.items() if values[key] > limit]
+    if upstream:
+        violations.extend(
+            f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
+            for rel in product_files)
     if violations or failures:
         for line in violations + [f"[budget] FAILED: {line}" for line in failures]:
             print(line, file=sys.stderr)
         return 1
-    print(f"[arch] OK ({len(files)} files, core={core}, cmake={cmake}, "
-          f"check={values['check']}, total={values['total']})")
+    print(f"[arch] OK ({len(files)} files, core={values['core']}, cmake={values['cmake']}, "
+          f"bsp_infra={values['bsp_infra']}, check={values['check']}, "
+          f"keel_infra={values['infra_total']}, product={product_loc})")
     return 0
 
 # --- lint: cross-toolchain clang-tidy
@@ -517,7 +547,8 @@ def main() -> int:
     p_format = sub.add_parser("format", help="Format project C/H files with clang-format")
     p_format.add_argument("--check", action="store_true", help="Check without modifying")
     p_format.add_argument("--staged", action="store_true", help="Only staged git files")
-    sub.add_parser("arch", help="Check include DAG/isolation and LOC budgets")
+    p_arch = sub.add_parser("arch", help="Check include DAG/isolation and LOC budgets")
+    p_arch.add_argument("--upstream", action="store_true", help="Forbid non-demo product-zone files")
     p_lint = sub.add_parser("lint", parents=[jobs], help="Run cross-toolchain clang-tidy")
     p_lint.add_argument("--preset", default=None, help="Lint a single preset")
     p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")
@@ -531,7 +562,7 @@ def main() -> int:
     args = parser.parse_args()
     dispatch = {
         "format": lambda: run_format(args.check, args.staged),
-        "arch": run_arch,
+        "arch": lambda: run_arch(args.upstream),
         "lint": lambda: run_lint(args.preset, not args.no_werror, args.jobs),
         "all": run_all,
         "ci": lambda: run_ci(args.strict, args.jobs),

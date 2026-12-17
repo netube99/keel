@@ -1,6 +1,6 @@
 #include "core/port.h"
 #include "core/assert.h"
-#include "tests/host_port.h"
+#include "tests/keel/host_port.h"
 #include <errno.h>
 #include <sched.h>
 #include <stdio.h>

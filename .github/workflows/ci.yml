@@ -29,5 +29,8 @@ jobs:
             gcc-arm-none-eabi \
             libnewlib-arm-none-eabi
 
+      - name: Verify upstream keel skeleton purity
+        run: python3 tools/check.py arch --upstream
+
       - name: Run full strict keel CI gate
         run: python3 tools/check.py ci --strict
