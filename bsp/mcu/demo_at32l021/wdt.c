@@ -12,18 +12,15 @@ keel_err_t keel_bsp_watchdog_init(uint32_t timeout_ms)
         return KEEL_OK;
     }
 
-    /* ~40 kHz LICK / 64 = 625 ticks/s; clamp to 12-bit max reload (4095 -> 6552 ms) */
-    if (timeout_ms >= 6552u)
+    /* ~40 kHz LICK / 64 = 625 ticks/s (1.6 ms/tick); period is (reload + 1) ticks.
+       Round up so the watchdog never fires before timeout_ms; 4095 -> 6553.6 ms max. */
+    if (timeout_ms >= 6554u)
     {
         reload = 4095u;
     }
     else
     {
-        reload = (timeout_ms * 625u) / 1000u;
-        if (reload < 1u)
-        {
-            reload = 1u;
-        }
+        reload = (((timeout_ms * 625u) + 999u) / 1000u) - 1u;
     }
 
     wdt_register_write_enable(TRUE);

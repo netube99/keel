@@ -16,19 +16,16 @@ int _lseek(int fd, int ptr, int dir);
 int _read(int fd, char *ptr, int len);
 void *_sbrk(int incr);
 int _write(int fd, char *ptr, int len);
-
 void _exit(int status)
 {
     KEEL_UNUSED(status);
     keel_bsp_fatal(KEEL_ERR_FAIL);
 }
-
 int _close(int fd)
 {
     KEEL_UNUSED(fd);
     return -1;
 }
-
 int _fstat(int fd, struct stat *st)
 {
     KEEL_UNUSED(fd);
@@ -38,18 +35,15 @@ int _fstat(int fd, struct stat *st)
     }
     return 0;
 }
-
 int _getpid(void)
 {
     return 1;
 }
-
 int _isatty(int fd)
 {
     KEEL_UNUSED(fd);
     return 1;
 }
-
 int _kill(int pid, int sig)
 {
     KEEL_UNUSED(pid);
@@ -57,7 +51,6 @@ int _kill(int pid, int sig)
     errno = EINVAL;
     return -1;
 }
-
 int _lseek(int fd, int ptr, int dir)
 {
     KEEL_UNUSED(fd);
@@ -65,7 +58,6 @@ int _lseek(int fd, int ptr, int dir)
     KEEL_UNUSED(dir);
     return 0;
 }
-
 int _read(int fd, char *ptr, int len)
 {
     KEEL_UNUSED(fd);
@@ -73,13 +65,11 @@ int _read(int fd, char *ptr, int len)
     KEEL_UNUSED(len);
     return 0;
 }
-
 void *_sbrk(int incr)
 {
     KEEL_UNUSED(incr);
     keel_bsp_fatal(KEEL_ERR_NO_MEM);
 }
-
 int _write(int fd, char *ptr, int len)
 {
     KEEL_UNUSED(fd);

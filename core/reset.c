@@ -1,7 +1,5 @@
 #include "core/reset.h"
-
 #include <stddef.h>
-
 const char *keel_reset_cause_str(uint32_t cause, const char *fallback)
 {
     if ((cause & KEEL_RESET_STANDBY) != 0u)
@@ -19,6 +17,10 @@ const char *keel_reset_cause_str(uint32_t cause, const char *fallback)
     if ((cause & KEEL_RESET_SW) != 0u)
     {
         return "SW";
+    }
+    if ((cause & KEEL_RESET_BOR) != 0u)
+    {
+        return "BOR";
     }
     if ((cause & KEEL_RESET_POR) != 0u)
     {

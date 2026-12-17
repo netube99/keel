@@ -1,17 +1,10 @@
 #ifndef CORE_ERR_H
 #define CORE_ERR_H
-
 #ifdef __cplusplus
 extern "C"
 {
 #endif
-
-/**
- * @brief Unified global error code type.
- *
- * All core, OSAL, driver, middleware, BSP, and application APIs return
- * @ref keel_err_t. `KEEL_OK` (0) indicates success; negative values are errors.
- */
+/* Unified error code; 0 = OK, negative = error. KEEL_ERR_FULL marks buffer/queue saturation. */
 typedef enum
 {
     KEEL_OK = 0,
@@ -29,15 +22,10 @@ typedef enum
     KEEL_ERR_CRC = -12,
     KEEL_ERR_STATE = -13,
     KEEL_ERR_ALREADY_EXISTS = -14,
+    KEEL_ERR_FULL = -15,
 } keel_err_t;
-
-/**
- * @brief Convert an @ref keel_err_t value to a human-readable static string.
- */
 const char *keel_err_str(keel_err_t err);
-
 #ifdef __cplusplus
 }
 #endif
-
 #endif /* CORE_ERR_H */

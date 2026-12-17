@@ -53,11 +53,11 @@ target_include_directories(at32l021_sdk
         ${AT32L021_DRV_DIR}/inc
 )
 
-# Board provides at32l021_conf.h in cfg/sdk/ (never expose full BOARD_DIR)
-if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}/cfg/sdk")
+# Board provides at32l021_conf.h in cfg/sdk/ (never expose full KEEL_BOARD_DIR)
+if(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/sdk")
     target_include_directories(at32l021_sdk
         PUBLIC
-            ${BOARD_DIR}/cfg/sdk
+            ${KEEL_BOARD_DIR}/cfg/sdk
     )
 endif()
 
@@ -66,19 +66,12 @@ target_link_libraries(at32l021_sdk PRIVATE keel_arch_flags)
 
 include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
 
-set(_at32_mcu_srcs
+add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
     ${CMAKE_CURRENT_LIST_DIR}/reset.c
     ${CMAKE_CURRENT_LIST_DIR}/wdt.c
     ${CMAKE_CURRENT_LIST_DIR}/uart.c
     ${AT32L021_CMSIS_DIR}/device_support/startup/gcc/startup_at32l021.s
-)
-if(NOT KEEL_ACTIVE_SLOT STREQUAL "standalone")
-    list(APPEND _at32_mcu_srcs ${CMAKE_CURRENT_LIST_DIR}/backup_token.c)
-endif()
-
-add_library(keel_mcu OBJECT
-    ${_at32_mcu_srcs}
 )
 
 keel_mcu_add_cortex_m(CMSIS_HEADER "at32l021.h")

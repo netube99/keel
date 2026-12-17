@@ -1,5 +1,4 @@
 #include "core/err.h"
-
 const char *keel_err_str(keel_err_t err)
 {
     switch (err)
@@ -34,6 +33,8 @@ const char *keel_err_str(keel_err_t err)
         return "STATE";
     case KEEL_ERR_ALREADY_EXISTS:
         return "ALREADY_EXISTS";
+    case KEEL_ERR_FULL:
+        return "FULL";
     default:
         return "UNKNOWN";
     }

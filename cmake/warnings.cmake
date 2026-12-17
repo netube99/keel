@@ -1,23 +1,20 @@
 # Scoped compiler warning & reproducibility targets for project-owned code (BARR-C:2018 alignment).
 # Never apply globally; link explicitly to self-written targets only.
-
 include(CheckCCompilerFlag)
-
 option(ENABLE_WERROR "Treat compiler warnings as errors on project targets" OFF)
 option(ENABLE_ANALYZER "Enable GCC -fanalyzer static analysis on project targets" OFF)
 set(KEEL_STACK_USAGE_LIMIT "" CACHE STRING "Optional per-function stack usage limit override (bytes)")
-
 # Reproducible build path mapping (strips host absolute paths from __FILE__ & debug info).
 add_library(keel_repro_flags INTERFACE)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(keel_repro_flags INTERFACE
         "-fmacro-prefix-map=${CMAKE_SOURCE_DIR}=."
         "-fdebug-prefix-map=${CMAKE_SOURCE_DIR}=."
+        "-fmacro-prefix-map=${CMAKE_BINARY_DIR}=."
+        "-fdebug-prefix-map=${CMAKE_BINARY_DIR}=."
     )
 endif()
-
 add_library(project_warnings INTERFACE)
-
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(project_warnings INTERFACE
         -Wall
@@ -63,12 +60,12 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         if(NOT DEFINED KEEL_SANITIZER OR KEEL_SANITIZER STREQUAL "none")
             if(NOT "${KEEL_STACK_USAGE_LIMIT}" STREQUAL "")
                 target_compile_options(project_warnings INTERFACE
-                    "-Wstack-usage=${KEEL_STACK_USAGE_LIMIT}"
+                    "-Werror=stack-usage=${KEEL_STACK_USAGE_LIMIT}"
                 )
-            elseif(BOARD STREQUAL "host_sim" OR NOT CMAKE_CROSSCOMPILING)
+            elseif(NOT CMAKE_CROSSCOMPILING)
                 # Host x86_64 SysV ABI varargs save area (176 B) exceeds embedded 320 B/256 B limits.
                 target_compile_options(project_warnings INTERFACE
-                    -Wstack-usage=640
+                    -Werror=stack-usage=640
                 )
             else()
                 set(_keel_non_debug_stack_limit "320")
@@ -76,8 +73,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                     set(_keel_non_debug_stack_limit "${KEEL_TARGET_STACK_LIMIT}")
                 endif()
                 target_compile_options(project_warnings INTERFACE
-                    $<$<CONFIG:Debug>:-Wstack-usage=640>
-                    $<$<NOT:$<CONFIG:Debug>>:-Wstack-usage=${_keel_non_debug_stack_limit}>
+                    $<$<CONFIG:Debug>:-Werror=stack-usage=640>
+                    $<$<NOT:$<CONFIG:Debug>>:-Werror=stack-usage=${_keel_non_debug_stack_limit}>
                 )
             endif()
         endif()

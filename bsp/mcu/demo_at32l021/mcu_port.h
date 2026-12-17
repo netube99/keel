@@ -26,11 +26,6 @@ typedef struct
     gpio_pins_source_type tx_pin_source;
     gpio_mux_sel_type tx_mux;
     crm_periph_clock_type tx_gpio_clk;
-    gpio_type *rx_port;
-    uint16_t rx_pin;
-    gpio_pins_source_type rx_pin_source;
-    gpio_mux_sel_type rx_mux;
-    crm_periph_clock_type rx_gpio_clk;
 } at32l021_uart_cfg_t;
 
 typedef enum
@@ -50,24 +45,14 @@ KEEL_NODISCARD keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *c
                                                    at32l021_clk_src_t *out_src);
 
 /**
- * @brief Safely return AT32L021 system clock to default 8 MHz HICK before Boot -> App jump.
- */
-void at32l021_port_clock_deinit_hick(void);
-
-/**
  * @brief Latch hardware reset/wakeup cause before clock reset clears CRM flags.
  */
 void at32l021_port_reset_latch_early(void);
 
 /**
- * @brief Initialize an AT32L021 USART peripheral for polling diagnostic TX/RX.
+ * @brief Initialize an AT32L021 USART peripheral as a minimal TX-only diagnostic port.
  */
 KEEL_NODISCARD keel_err_t at32l021_uart_init(const at32l021_uart_cfg_t *cfg, uint32_t baudrate);
-
-/**
- * @brief Flush pending TX bytes (bounded poll) and disable an AT32L021 USART before jump.
- */
-void at32l021_uart_deinit(const at32l021_uart_cfg_t *cfg);
 
 /**
  * @brief Synchronously transmit @p len bytes over an AT32L021 USART with timeout.

@@ -1,70 +1,104 @@
-# Generates firmware metadata header (fw_meta_gen.h) at configure and build time.
-
-set(FW_META_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(FW_META_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/gen_fw_meta.cmake")
-option(KEEL_LIVE_BUILD_TIME "Embed live wall-clock build timestamp (breaks no-op incremental builds)" OFF)
-
-if(NOT CMAKE_BUILD_TYPE)
-    set(FW_META_BUILD_TYPE_ARG "Release")
-else()
-    set(FW_META_BUILD_TYPE_ARG "${CMAKE_BUILD_TYPE}")
-endif()
-
-# Per-target semantic version takes precedence over root project version so
-# bumping app version never mutates boot's .fw_info metadata.
-set(FW_META_VER_MAJOR_ARG "${PROJECT_VERSION_MAJOR}")
-set(FW_META_VER_MINOR_ARG "${PROJECT_VERSION_MINOR}")
-set(FW_META_VER_PATCH_ARG "${PROJECT_VERSION_PATCH}")
-if(DEFINED KEEL_TARGET_VERSION AND NOT "${KEEL_TARGET_VERSION}" STREQUAL "")
-    string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$" _ver_ok "${KEEL_TARGET_VERSION}")
-    if(NOT _ver_ok)
-        message(FATAL_ERROR "Invalid KEEL_TARGET_VERSION='${KEEL_TARGET_VERSION}'. Expected MAJOR.MINOR.PATCH.")
+# Generates firmware metadata header (fw_meta_gen.h) at configure time and on every build.
+# Works both in include mode (from CMakeLists.txt) and in script mode (`cmake -P`).
+# Defaults avoid wall-clock timestamps so builds stay reproducible.
+if(CMAKE_SCRIPT_MODE_FILE)
+    find_package(Git QUIET)
+    set(_git_hash "nogit")
+    set(_git_dirty 0)
+    if(GIT_FOUND AND EXISTS "${SOURCE_DIR}/.git")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" rev-parse --short=8 HEAD
+            WORKING_DIRECTORY "${SOURCE_DIR}"
+            RESULT_VARIABLE _res
+            OUTPUT_VARIABLE _out
+            ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(_res EQUAL 0 AND NOT "${_out}" STREQUAL "")
+            set(_git_hash "${_out}")
+        endif()
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=no
+            WORKING_DIRECTORY "${SOURCE_DIR}"
+            RESULT_VARIABLE _res
+            OUTPUT_VARIABLE _out
+            ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(_res EQUAL 0 AND NOT "${_out}" STREQUAL "")
+            set(_git_dirty 1)
+        endif()
     endif()
-    set(FW_META_VER_MAJOR_ARG "${CMAKE_MATCH_1}")
-    set(FW_META_VER_MINOR_ARG "${CMAKE_MATCH_2}")
-    set(FW_META_VER_PATCH_ARG "${CMAKE_MATCH_3}")
-endif()
-
-if(NOT DEFINED KEEL_TARGET OR "${KEEL_TARGET}" STREQUAL "")
-    set(FW_META_TARGET_ARG "app")
+    file(MAKE_DIRECTORY "${GEN_DIR}")
+    file(CONFIGURE
+        OUTPUT "${OUT_FILE}"
+        CONTENT
+"#ifndef FW_META_GEN_H
+#define FW_META_GEN_H
+#define FW_META_TARGET     \"${TARGET_NAME}\"
+#define FW_META_BOARD      \"${BOARD_NAME}\"
+#define FW_META_VER_MAJOR  ${VER_MAJOR}u
+#define FW_META_VER_MINOR  ${VER_MINOR}u
+#define FW_META_VER_PATCH  ${VER_PATCH}u
+#define FW_META_GIT_HASH   \"${_git_hash}\"
+#define FW_META_GIT_DIRTY  ${_git_dirty}u
+#define FW_META_BUILD_TYPE \"${BUILD_TYPE}\"
+#endif /* FW_META_GEN_H */
+"
+        @ONLY
+    )
 else()
-    set(FW_META_TARGET_ARG "${KEEL_TARGET}")
+    set(FW_META_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    # Short, deterministic build-type token (fits build_type[8] in keel_fw_info_t).
+    if(NOT CMAKE_BUILD_TYPE)
+        set(_fw_build_type "release")
+    elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        set(_fw_build_type "debug")
+    elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+        set(_fw_build_type "release")
+    elseif(CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+        set(_fw_build_type "minsize")
+    elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+        set(_fw_build_type "relwith")
+    else()
+        string(TOLOWER "${CMAKE_BUILD_TYPE}" _fw_build_type)
+        string(SUBSTRING "${_fw_build_type}" 0 7 _fw_build_type)
+    endif()
+    set(_fw_ver_major "${PROJECT_VERSION_MAJOR}")
+    set(_fw_ver_minor "${PROJECT_VERSION_MINOR}")
+    set(_fw_ver_patch "${PROJECT_VERSION_PATCH}")
+    if(DEFINED KEEL_TARGET_VERSION AND NOT "${KEEL_TARGET_VERSION}" STREQUAL "")
+        if(NOT KEEL_TARGET_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+            message(FATAL_ERROR "Invalid KEEL_TARGET_VERSION='${KEEL_TARGET_VERSION}'. Expected MAJOR.MINOR.PATCH.")
+        endif()
+        set(_fw_ver_major "${CMAKE_MATCH_1}")
+        set(_fw_ver_minor "${CMAKE_MATCH_2}")
+        set(_fw_ver_patch "${CMAKE_MATCH_3}")
+    endif()
+    set(_fw_target "host")
+    if(NOT "${KEEL_TARGET}" STREQUAL "")
+        set(_fw_target "${KEEL_TARGET}")
+    endif()
+    set(_fw_board "host")
+    if(DEFINED KEEL_BOARD_TAG AND NOT "${KEEL_BOARD_TAG}" STREQUAL "")
+        set(_fw_board "${KEEL_BOARD_TAG}")
+    elseif(NOT "${KEEL_BOARD}" STREQUAL "")
+        set(_fw_board "${KEEL_BOARD}")
+    endif()
+    set(_fw_meta_args
+        "-DGEN_DIR=${FW_META_GEN_DIR}"
+        "-DOUT_FILE=${FW_META_GEN_DIR}/fw_meta_gen.h"
+        "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+        "-DTARGET_NAME=${_fw_target}"
+        "-DBOARD_NAME=${_fw_board}"
+        "-DVER_MAJOR=${_fw_ver_major}"
+        "-DVER_MINOR=${_fw_ver_minor}"
+        "-DVER_PATCH=${_fw_ver_patch}"
+        "-DBUILD_TYPE=${_fw_build_type}"
+    )
+    execute_process(COMMAND "${CMAKE_COMMAND}" ${_fw_meta_args} -P "${CMAKE_CURRENT_LIST_FILE}")
+    add_custom_target(fw_meta_update ALL
+        COMMAND "${CMAKE_COMMAND}" ${_fw_meta_args} -P "${CMAKE_CURRENT_LIST_FILE}"
+        COMMENT "Updating firmware metadata header"
+    )
 endif()
-
-if(NOT DEFINED KEEL_TARGET_FW_ID OR "${KEEL_TARGET_FW_ID}" STREQUAL "")
-    set(FW_META_FW_ID_ARG "0")
-else()
-    set(FW_META_FW_ID_ARG "${KEEL_TARGET_FW_ID}")
-endif()
-
-if(NOT DEFINED KEEL_ACTIVE_FLASH_ORIGIN OR "${KEEL_ACTIVE_FLASH_ORIGIN}" STREQUAL "")
-    set(FW_META_IMAGE_ORIGIN_ARG "0")
-else()
-    set(FW_META_IMAGE_ORIGIN_ARG "${KEEL_ACTIVE_FLASH_ORIGIN}")
-endif()
-
-set(FW_META_ARGS
-    "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
-    "-DOUT_DIR=${FW_META_GEN_DIR}"
-    "-DTARGET_NAME=${FW_META_TARGET_ARG}"
-    "-DFW_ID=${FW_META_FW_ID_ARG}"
-    "-DIMAGE_ORIGIN=${FW_META_IMAGE_ORIGIN_ARG}"
-    "-DBOARD=${BOARD}"
-    "-DBOARD_REV=${BOARD_REV}"
-    "-DVER_MAJOR=${FW_META_VER_MAJOR_ARG}"
-    "-DVER_MINOR=${FW_META_VER_MINOR_ARG}"
-    "-DVER_PATCH=${FW_META_VER_PATCH_ARG}"
-    "-DBUILD_TYPE=${FW_META_BUILD_TYPE_ARG}"
-    "-DLIVE_BUILD_TIME=${KEEL_LIVE_BUILD_TIME}"
-)
-
-# Run once at configure time so generated/fw_meta_gen.h exists immediately.
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" ${FW_META_ARGS} -P "${FW_META_SCRIPT}"
-)
-
-# Refresh on every build so git hash and dirty flag stay current without breaking incremental builds.
-add_custom_target(fw_meta_update ALL
-    COMMAND "${CMAKE_COMMAND}" ${FW_META_ARGS} -P "${FW_META_SCRIPT}"
-    COMMENT "Checking firmware metadata"
-)

@@ -7,9 +7,9 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
-        "BOARD": "host_sim",
-        "BOARD_REV": "1_0",
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "KEEL_SANITIZER": "none",
+        "KEEL_HOST_FREERTOS": "OFF"
       }
     },
     {
@@ -18,129 +18,110 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
-        "BOARD_REV": "1_0",
+        "CMAKE_BUILD_TYPE": "MinSizeRel",
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/arm-none-eabi-gcc.cmake",
-        "CMAKE_BUILD_TYPE": "MinSizeRel"
+        "KEEL_SANITIZER": "none"
       }
     },
     {
-      "name": "_board_demo_at_start_l021",
-      "hidden": true,
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "BOARD": "demo_at_start_l021"
-      }
+      "name": "host_tests",
+      "displayName": "Host unit & sanitizer test suite",
+      "inherits": "_base_host"
     },
     {
-      "name": "host_sim_demo",
-      "displayName": "Host Simulation Demo App Standalone (rev 1_0)",
+      "name": "host_tests_asan",
+      "displayName": "Host tests with ASan + UBSan",
       "inherits": "_base_host",
       "cacheVariables": {
-        "KEEL_TARGET": "demo_app"
-      }
-    },
-    {
-      "name": "host_sim_demo_freertos",
-      "displayName": "Host Simulation Demo App FreeRTOS LTS (rev 1_0)",
-      "inherits": "_base_host",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_app",
-        "KEEL_OSAL_BACKEND": "freertos"
-      }
-    },
-    {
-      "name": "host_sim_demo_asan",
-      "displayName": "Host Simulation Demo App ASan + UBSan (rev 1_0)",
-      "inherits": "_base_host",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_app",
         "KEEL_SANITIZER": "asan"
       }
     },
     {
-      "name": "host_sim_demo_freertos_asan",
-      "displayName": "Host Simulation Demo App FreeRTOS ASan + UBSan (rev 1_0)",
+      "name": "host_tests_tsan",
+      "displayName": "Host tests with ThreadSanitizer",
       "inherits": "_base_host",
       "cacheVariables": {
-        "KEEL_TARGET": "demo_app",
-        "KEEL_OSAL_BACKEND": "freertos",
-        "KEEL_SANITIZER": "asan"
-      }
-    },
-    {
-      "name": "host_sim_demo_tsan",
-      "displayName": "Host Simulation Demo App ThreadSanitizer Concurrency (rev 1_0)",
-      "inherits": "_base_host",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_app",
         "KEEL_SANITIZER": "tsan"
       }
     },
     {
-      "name": "host_sim_demo_boot",
-      "displayName": "Host Simulation Demo Bootloader (rev 1_0)",
+      "name": "host_tests_freertos",
+      "displayName": "Host tests with FreeRTOS POSIX port",
       "inherits": "_base_host",
       "cacheVariables": {
+        "KEEL_HOST_FREERTOS": "ON"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "submodules": ["third_party/freertos_kernel"]
+          }
+        }
+      }
+    },
+    {
+      "name": "demo_l021_blinky",
+      "displayName": "AT-START-L021 baremetal blinky (full Flash)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_at_start_l021",
+        "KEEL_TARGET": "demo_blinky"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/at32l021_sdk"]
+          }
+        }
+      }
+    },
+    {
+      "name": "demo_l021_boot",
+      "displayName": "AT-START-L021 minimal boot slot (12 KB)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_at_start_l021",
         "KEEL_TARGET": "demo_boot"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/at32l021_sdk"]
+          }
+        }
       }
     },
     {
-      "name": "host_sim_demo_boot_asan",
-      "displayName": "Host Simulation Demo Bootloader ASan + UBSan (rev 1_0)",
-      "inherits": "_base_host",
+      "name": "demo_l021_rtos",
+      "displayName": "AT-START-L021 FreeRTOS app slot (52 KB, UART+RTT)",
+      "inherits": "_base_arm_gcc",
       "cacheVariables": {
-        "KEEL_TARGET": "demo_boot",
-        "KEEL_SANITIZER": "asan"
-      }
-    },
-    {
-      "name": "host_sim_demo_app_b",
-      "displayName": "Host Simulation Demo App Slot B (homogenous A/B OTA verification)",
-      "inherits": "_base_host",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_app",
-        "KEEL_MEMORY_SLOT": "app_b"
-      }
-    },
-    {
-      "name": "demo_at_start_l021_standalone",
-      "displayName": "Demo AT-START-L021 Standalone Baremetal (0x08000000, 64 KB)",
-      "inherits": "_board_demo_at_start_l021",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_app"
-      }
-    },
-    {
-      "name": "demo_at_start_l021_boot",
-      "displayName": "Demo AT-START-L021 Demo Bootloader (0x08000000, 12 KB slot)",
-      "inherits": "_board_demo_at_start_l021",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_boot"
-      }
-    },
-    {
-      "name": "demo_at_start_l021_app",
-      "displayName": "Demo AT-START-L021 Demo App Slot (0x08003000 + FreeRTOS + UART/RTT)",
-      "inherits": "_board_demo_at_start_l021",
-      "cacheVariables": {
-        "KEEL_TARGET": "demo_app",
-        "KEEL_MEMORY_SLOT": "app",
-        "KEEL_OSAL_BACKEND": "freertos",
-        "KEEL_DIAG_BACKEND": "both"
+        "KEEL_BOARD": "demo_at_start_l021",
+        "KEEL_TARGET": "demo_rtos"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": [
+              "third_party/at32l021_sdk",
+              "third_party/freertos_kernel",
+              "third_party/segger_rtt"
+            ]
+          }
+        }
       }
     }
   ],
   "buildPresets": [
-    { "name": "host_sim_demo", "configurePreset": "host_sim_demo" },
-    { "name": "host_sim_demo_freertos", "configurePreset": "host_sim_demo_freertos" },
-    { "name": "host_sim_demo_asan", "configurePreset": "host_sim_demo_asan" },
-    { "name": "host_sim_demo_freertos_asan", "configurePreset": "host_sim_demo_freertos_asan" },
-    { "name": "host_sim_demo_tsan", "configurePreset": "host_sim_demo_tsan" },
-    { "name": "host_sim_demo_boot", "configurePreset": "host_sim_demo_boot" },
-    { "name": "host_sim_demo_boot_asan", "configurePreset": "host_sim_demo_boot_asan" },
-    { "name": "host_sim_demo_app_b", "configurePreset": "host_sim_demo_app_b" },
-    { "name": "demo_at_start_l021_standalone", "configurePreset": "demo_at_start_l021_standalone" },
-    { "name": "demo_at_start_l021_boot", "configurePreset": "demo_at_start_l021_boot" },
-    { "name": "demo_at_start_l021_app", "configurePreset": "demo_at_start_l021_app" }
+    { "name": "host_tests", "configurePreset": "host_tests" },
+    { "name": "host_tests_asan", "configurePreset": "host_tests_asan" },
+    { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
+    { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
+    { "name": "demo_l021_blinky", "configurePreset": "demo_l021_blinky" },
+    { "name": "demo_l021_boot", "configurePreset": "demo_l021_boot" },
+    { "name": "demo_l021_rtos", "configurePreset": "demo_l021_rtos" }
   ]
 }

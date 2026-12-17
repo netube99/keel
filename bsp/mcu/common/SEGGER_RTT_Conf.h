@@ -12,30 +12,25 @@
 #ifndef RTT_USE_ASM
 #define RTT_USE_ASM                         0
 #endif
-
 #ifndef SEGGER_RTT_MAX_NUM_UP_BUFFERS
 #define SEGGER_RTT_MAX_NUM_UP_BUFFERS       (1)
 #endif
-
 #ifndef SEGGER_RTT_MAX_NUM_DOWN_BUFFERS
 #define SEGGER_RTT_MAX_NUM_DOWN_BUFFERS     (1)
 #endif
-
 #ifndef BUFFER_SIZE_UP
 #define BUFFER_SIZE_UP                      (512)
 #endif
-
 #ifndef BUFFER_SIZE_DOWN
 #define BUFFER_SIZE_DOWN                    (16)
 #endif
-
 /* Never block when no debugger is attached (prevents watchdog resets) */
 #ifndef SEGGER_RTT_MODE_DEFAULT
 #define SEGGER_RTT_MODE_DEFAULT             SEGGER_RTT_MODE_NO_BLOCK_SKIP
 #endif
-
-/* Derive Cortex-M3/M4F/M7/M33 BASEPRI lock from NVIC priority bits
- * instead of hardcoding 0x50 (which masks high-priority ISRs on 3-bit NVICs). */
+/* Derive the BASEPRI lock threshold from NVIC priority bits for BASEPRI-capable ports,
+ * clamping the logical max priority to implemented bits (2-bit -> 0xC0, 4-bit -> 0x50).
+ * ARMv6-M (current AT32L021) uses PRIMASK in vendor defaults and ignores this macro. */
 #ifndef SEGGER_RTT_PRIO_BITS
 #ifdef __NVIC_PRIO_BITS
 #define SEGGER_RTT_PRIO_BITS                __NVIC_PRIO_BITS
@@ -43,14 +38,15 @@
 #define SEGGER_RTT_PRIO_BITS                (4u)
 #endif
 #endif
-
 #ifndef SEGGER_RTT_LOGICAL_MAX_PRIO
 #define SEGGER_RTT_LOGICAL_MAX_PRIO         (5u)
 #endif
-
 #ifndef SEGGER_RTT_MAX_INTERRUPT_PRIORITY
-#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY \
-    ((SEGGER_RTT_LOGICAL_MAX_PRIO) << (8u - (SEGGER_RTT_PRIO_BITS)))
+#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY                                                         \
+    ((((SEGGER_RTT_LOGICAL_MAX_PRIO) < (1u << (SEGGER_RTT_PRIO_BITS)))                            \
+          ? (SEGGER_RTT_LOGICAL_MAX_PRIO)                                                         \
+          : ((1u << (SEGGER_RTT_PRIO_BITS)) - 1u))                                                \
+     << (8u - (SEGGER_RTT_PRIO_BITS)))
 #endif
 /* clang-format on */
 

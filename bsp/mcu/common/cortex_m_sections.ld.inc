@@ -1,0 +1,144 @@
+/* Shared Cortex-M GNU ld sections template, #included by a board's board.ld.S.
+ * Expects board_memmap.h and MEMORY { FLASH, RAM, RAM_FAULT } to be defined beforehand.
+ */
+
+_sram_start = ORIGIN(RAM);
+_sram_end = ORIGIN(RAM) + LENGTH(RAM);
+_Min_Stack_Size = KEEL_MIN_STACK_SIZE;
+
+PHDRS
+{
+  text PT_LOAD FLAGS(5); /* R | X */
+  data PT_LOAD FLAGS(6); /* R | W */
+}
+
+SECTIONS
+{
+  .isr_vector : ALIGN(KEEL_VTOR_ALIGN)
+  {
+    . = ALIGN(KEEL_VTOR_ALIGN);
+    _isr_vector_start = .;
+    KEEP(*(.isr_vector))
+    . = ALIGN(4);
+    _isr_vector_end = .;
+  } >FLASH :text
+  /* .fw_info sits immediately after the vector table (no fixed offset). */
+  .fw_info :
+  {
+    . = ALIGN(4);
+    KEEP(*(.fw_info))
+    . = ALIGN(4);
+  } >FLASH :text
+  .note.gnu.build-id :
+  {
+    . = ALIGN(4);
+    KEEP(*(.note.gnu.build-id))
+    . = ALIGN(4);
+  } >FLASH :text
+  .text :
+  {
+    . = ALIGN(4);
+    *(.text)
+    *(.text*)
+    *(.glue_7)
+    *(.glue_7t)
+    *(.eh_frame)
+    KEEP(*(.init))
+    KEEP(*(.fini))
+    . = ALIGN(4);
+    _etext = .;
+  } >FLASH :text
+  .rodata :
+  {
+    . = ALIGN(4);
+    *(.rodata)
+    *(.rodata*)
+    . = ALIGN(4);
+  } >FLASH :text
+  .ARM.extab : { *(.ARM.extab* .gnu.linkonce.armextab.*) } >FLASH :text
+  .ARM :
+  {
+    __exidx_start = .;
+    *(.ARM.exidx*)
+    __exidx_end = .;
+  } >FLASH :text
+  .preinit_array :
+  {
+    PROVIDE_HIDDEN(__preinit_array_start = .);
+    KEEP(*(.preinit_array*))
+    PROVIDE_HIDDEN(__preinit_array_end = .);
+  } >FLASH :text
+  .init_array :
+  {
+    PROVIDE_HIDDEN(__init_array_start = .);
+    KEEP(*(SORT(.init_array.*)))
+    KEEP(*(.init_array*))
+    PROVIDE_HIDDEN(__init_array_end = .);
+  } >FLASH :text
+  .fini_array :
+  {
+    PROVIDE_HIDDEN(__fini_array_start = .);
+    KEEP(*(SORT(.fini_array.*)))
+    KEEP(*(.fini_array*))
+    PROVIDE_HIDDEN(__fini_array_end = .);
+  } >FLASH :text
+  /* Stack at the bottom of usable RAM: overflow faults before touching .data/.bss. */
+  ._stack (NOLOAD) :
+  {
+    . = ALIGN(8);
+    _sstack = .;
+    . = . + _Min_Stack_Size;
+    . = ALIGN(8);
+    _estack = .;
+  } >RAM
+  .noinit (NOLOAD) :
+  {
+    . = ALIGN(4);
+    *(.noinit)
+    *(.noinit*)
+    . = ALIGN(4);
+  } >RAM
+  _sidata = LOADADDR(.data);
+  .data :
+  {
+    . = ALIGN(4);
+    _sdata = .;
+    *(.data)
+    *(.data*)
+    . = ALIGN(4);
+    _edata = .;
+  } >RAM AT> FLASH :data
+  . = ALIGN(4);
+  .bss (NOLOAD) :
+  {
+    _sbss = .;
+    __bss_start__ = _sbss;
+    *(.bss)
+    *(.bss*)
+    *(COMMON)
+    . = ALIGN(4);
+    _ebss = .;
+    __bss_end__ = _ebss;
+    PROVIDE(end = .);
+    PROVIDE(_end = .);
+  } >RAM
+  /* Fault blackbox pinned at the top of physical SRAM; identical across boot/app slots. */
+  .ram_fault (NOLOAD) :
+  {
+    . = ALIGN(32);
+    _sram_fault = .;
+    KEEP(*(.ram_fault))
+    KEEP(*(.ram_fault*))
+    . = ALIGN(4);
+    _eram_fault = .;
+  } >RAM_FAULT
+  .ARM.attributes 0 : { *(.ARM.attributes) }
+}
+
+/* Link-time invariants: vector alignment, fault blackbox, strong HardFault, stack bounds. */
+ASSERT(((ORIGIN(FLASH) & (KEEL_VTOR_ALIGN - 1)) == 0) &&
+       ((ADDR(.isr_vector) & (KEEL_VTOR_ALIGN - 1)) == 0), "vector table violates KEEL_VTOR_ALIGN")
+ASSERT((ADDR(.ram_fault) & 31) == 0, ".ram_fault must be 32-byte aligned")
+ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
+ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
+ASSERT(_estack <= (ORIGIN(RAM) + LENGTH(RAM)), "._stack overflows usable RAM")

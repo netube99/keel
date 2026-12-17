@@ -1,65 +1,58 @@
 # keel
 
-A minimal, disciplined **software engineering and build-verification skeleton** for 32-bit embedded C17 projects — supporting single-firmware and multi-firmware (`boot` + `app*`) repositories without vendor IDE lock-in or framework bloat.
+A minimal, disciplined **firmware code-organization skeleton and build-verification toolchain** for 32-bit embedded C17 projects — relying on CMake, compiler, and linker physics rather than vendor IDE lock-in or runtime framework bloat.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/CODING_STYLE.md](docs/CODING_STYLE.md), [AGENTS.md](AGENTS.md), and [bsp/AGENTS.md](bsp/AGENTS.md) for governing rules.
+Governing rules: [AGENTS.md](AGENTS.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [bsp/AGENTS.md](bsp/AGENTS.md) · [docs/CODING_STYLE.md](docs/CODING_STYLE.md)
 
-## Layout & Ownership Boundaries
+## Directory Layout
 
-- `keel_*` / `KEEL_*` symbols & `bsp/keel_*.h` — **keel core infrastructure** (runtime, OSAL, logging, ABI, hardware/boot porting contracts).
-- `demo_*` targets, drivers, middleware, boards, MCUs, and presets — **permanent official reference & CI verification**, isolated via the multi-target build system so product targets never compile or depend on `demo_*`.
-- Product code — lives in non-`demo_*` `targets/<name>/`, `drivers/`, `middleware/`, `bsp/bsp_<domain>.h`, `bsp/boards/<board>/`, and `bsp/mcu/<mcu>/`.
-
-Directory map:
-
-- `core/` — OS- & hardware-agnostic `keel_*` runtime, ABI, reset causes, and OSAL primitives
-- `drivers/` — passive, chip-independent device drivers (`*_ops_t` callbacks; includes `demo_led.*` reference)
-- `middleware/` — reusable stateful modules (portable by default; RTOS-only under `middleware/rtos/`; includes `demo_kv.*` reference)
-- `targets/<name>/` — isolated firmware units (`target.cmake` declares OSAL, drivers, middleware, board modules, stack/log policy)
-- `bsp/` — sole hardware/RTOS boundary (`bsp/keel_*.h` base contracts, product `bsp/bsp_*.h`, `bsp/demo_*.h`, `bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`)
-- `third_party/` — strictly read-only external submodules
-- `tests/` & `tools/check.py` — host test suites (`tests/test_keel_core.c` + per-target `tests.cmake`) and automated quality gates
+- `core/` — OS- & ISA-agnostic C17 primitives (`types`, `err`, `assert`, lock-free SPSC `ringbuf`, 32-bit `log` with panic passthrough, `crc`, `fw_info`)
+- `drivers/` — passive, chip-independent device drivers (`*_ops_t` dependency inversion)
+- `middleware/` — reusable stateful modules (OS-free in `middleware/`; native-RTOS in `middleware/rtos/`)
+- `targets/<name>/` — isolated firmware executables owning `int main(void)` and `target.cmake`
+- `bsp/` — sole hardware & RTOS boundary (`bsp/keel_bsp.h`, product `bsp/bsp_*.h`, `bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`)
+- `cmake/` — target-scoped warnings, toolchain files, firmware post-build & `.ld.S` preprocessing helpers
+- `third_party/` — strictly read-only external submodules (`SYSTEM`, `-w`)
+- `tests/` & `tools/check.py` — host unit/sanitizer test suites (`ctest`) and fast architectural/lint/budget gates
 
 ## Prerequisites
 
 - `cmake` (>= 3.21), `ninja`, `python3`
-- Host C17/C++17 toolchain (`gcc`/`clang`), `clang-format`, `clang-tidy`
-- Target cross-compiler and flasher for hardware presets
+- Host C17/C++17 compiler (`gcc`/`clang`), `clang-format`, `clang-tidy`
+- Cross-compiler (`arm-none-eabi-gcc`) and flasher (`pyocd`) for hardware presets
 
 ## Quick Start
 
 ```bash
-# Clone (optional submodules marked update=none in .gitmodules are skipped by default)
+# Clone (optional vendor MCU SDKs marked update=none in .gitmodules are skipped by default)
 git clone --recursive <repo-url>
 
-# Fetch an opt-in submodule manually when building a preset that requires it
-git submodule update --init --checkout <submodule-path>
+# Optional: fetch the reference MCU SDK only when building demo hardware presets
+git submodule update --init --checkout third_party/at32l021_sdk
 
-# Configure & build any preset from CMakePresets.json
-cmake --preset host_sim_demo && cmake --build --preset host_sim_demo
-ctest --test-dir build/host_sim_demo --output-on-failure
+# Run host unit & sanitizer tests
+cmake --preset <host_preset> && cmake --build --preset <host_preset>
+ctest --test-dir build/<host_preset> --output-on-failure
 
-# Flash an embedded preset (non-standalone slots default to sector erase)
-cmake --build --preset demo_at_start_l021_app --target flash
+# Build & flash an embedded target preset
+cmake --preset <board_preset> && cmake --build --preset <board_preset>
+cmake --build --preset <board_preset> --target flash
 ```
 
 ## Automated Quality Gates
 
 ```bash
-python3 tools/check.py format                 # Auto-format project C/H files (BARR-C:2018)
-python3 tools/check.py arch                   # Fast layered/cross-board/demo_* #include DAG check
-python3 tools/check.py lint --preset <name>   # Single-preset clang-tidy
+python3 tools/check.py format                 # Format project C/H/C++ files (BARR-C:2018)
+python3 tools/check.py arch                   # ~100 ms #include DAG & LOC budget check
+python3 tools/check.py lint --preset <name>   # Cross-toolchain clang-tidy for one preset
 python3 tools/check.py all                    # Format check + arch + parallel clang-tidy
-python3 tools/check.py ci                     # Full -DENABLE_WERROR=ON build, host sim & ctest matrix
-python3 tools/check.py stack [--preset <p>]   # Per-function stack report from GCC .su files
-python3 tools/check.py install-hooks          # Install git pre-commit hook (staged format + arch)
+python3 tools/check.py ci                     # Full -Werror preset build & ctest matrix
+python3 tools/check.py stack [--preset <p>]   # Per-function stack usage report from .su files
+python3 tools/check.py install-hooks          # Install git pre-commit hook (format + arch)
 ```
 
 ## Starting a Real Product from `keel`
 
-You do **not** need to delete `demo_*` files — they stay isolated behind `KEEL_TARGET=demo_*` presets as living adaptation references and CI checks for `keel` infrastructure:
-
-1. **Create your product target**: Add `targets/<app>/target.cmake` (non-`demo_` names are auto-selected by default when omitted; `demo_*` targets are only compiled when explicitly requested).
-2. **Single-firmware product**: Use `KEEL_TARGET_DEFAULT_SLOT "standalone"` (the default) — `RAM_HANDOFF` is `0 B`, multi-firmware BSP code is omitted, and weak `keel_boot_*` stubs link automatically with zero backup-register side effects.
-3. **Add product MCU / board**: Follow [bsp/AGENTS.md](bsp/AGENTS.md), implement `keel_osal_port_*` and `keel_bsp_*` (plus `keel_boot_token_*` and `keel_board_add_cortex_m_boot()` if multi-firmware), and add product presets in `CMakePresets.json`.
-4. **Add product drivers / middleware**: Place sources in `drivers/` and `middleware/`, list them in `KEEL_TARGET_DRIVERS` / `KEEL_TARGET_MIDDLEWARE` (or optional `drivers/sources.cmake` / `middleware/sources.cmake`), and declare product board contracts in `bsp/bsp_<domain>.h` — no root `CMakeLists.txt` edits required.
+1. **Add your board & MCU port**: Create `bsp/mcu/<mcu>/` and `bsp/boards/<board>/` (`board_memmap.h` + `board.ld.S`) following [bsp/AGENTS.md](bsp/AGENTS.md).
+2. **Create your firmware target(s)**: Add `targets/<app>/main.c` (owning `int main(void)`) and `targets/<app>/target.cmake` (declaring `baremetal` or `freertos` and required `drivers/` / `middleware/`), then add presets in `CMakePresets.json`. For multi-firmware products, add `targets/boot/` sharing the board's `board_memmap.h` slots.
+3. **Remove upstream `demo_*` exemplars (optional)**: All `demo_*` targets, boards, MCUs, and presets are isolated upstream CI references — delete them cleanly (`git rm -r`) whenever your own product presets are in place.
