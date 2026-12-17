@@ -97,7 +97,7 @@ SECTIONS
     *(.noinit)
     *(.noinit*)
     . = ALIGN(4);
-  } >RAM
+  } >RAM :data
   _sidata = LOADADDR(.data);
   .data :
   {
@@ -105,7 +105,9 @@ SECTIONS
     _sdata = .;
     *(.data)
     *(.data*)
-    . = ALIGN(4);
+    /* Anchor word keeps the data PT_LOAD non-empty even when boot has no initialized data. */
+    LONG(0)
+    . = ALIGN(32);
     _edata = .;
   } >RAM AT> FLASH :data
   . = ALIGN(4);
@@ -121,7 +123,7 @@ SECTIONS
     __bss_end__ = _ebss;
     PROVIDE(end = .);
     PROVIDE(_end = .);
-  } >RAM
+  } >RAM :data
   /* Fault blackbox pinned at the top of physical SRAM; identical across boot/app slots. */
   .ram_fault (NOLOAD) :
   {

@@ -24,9 +24,10 @@ typedef enum
  * @brief ISA-neutral crash blackbox record restored from `.ram_fault`.
  *
  * `pc`/`ra`/`sp`/`status` keep their architectural meaning per ISA; `sp` is the active
- * thread/handler stack pointer, and NMI (no stacked frame) leaves pc/ra/status zero.
- * `line` carries the assertion line (0 for exceptions and `keel_bsp_fatal`). `aux` is
- * reserved for ISA-specific status registers and is zero on ARMv6-M ports.
+ * stack/frame pointer. NMI and HardFault decode their stacked frame when it lies inside
+ * usable SRAM (otherwise pc/ra/status stay zero). `line` carries the assertion line
+ * (0 for exceptions and `keel_bsp_fatal`). `aux` is reserved for ISA-specific status
+ * registers and is zero on ARMv6-M ports.
  */
 typedef struct
 {

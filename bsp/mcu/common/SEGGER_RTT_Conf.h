@@ -28,26 +28,8 @@
 #ifndef SEGGER_RTT_MODE_DEFAULT
 #define SEGGER_RTT_MODE_DEFAULT             SEGGER_RTT_MODE_NO_BLOCK_SKIP
 #endif
-/* Derive the BASEPRI lock threshold from NVIC priority bits for BASEPRI-capable ports,
- * clamping the logical max priority to implemented bits (2-bit -> 0xC0, 4-bit -> 0x50).
- * ARMv6-M (current AT32L021) uses PRIMASK in vendor defaults and ignores this macro. */
-#ifndef SEGGER_RTT_PRIO_BITS
-#ifdef __NVIC_PRIO_BITS
-#define SEGGER_RTT_PRIO_BITS                __NVIC_PRIO_BITS
-#else
-#define SEGGER_RTT_PRIO_BITS                (4u)
-#endif
-#endif
-#ifndef SEGGER_RTT_LOGICAL_MAX_PRIO
-#define SEGGER_RTT_LOGICAL_MAX_PRIO         (5u)
-#endif
-#ifndef SEGGER_RTT_MAX_INTERRUPT_PRIORITY
-#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY                                                         \
-    ((((SEGGER_RTT_LOGICAL_MAX_PRIO) < (1u << (SEGGER_RTT_PRIO_BITS)))                            \
-          ? (SEGGER_RTT_LOGICAL_MAX_PRIO)                                                         \
-          : ((1u << (SEGGER_RTT_PRIO_BITS)) - 1u))                                                \
-     << (8u - (SEGGER_RTT_PRIO_BITS)))
-#endif
+/* ARMv6-M (current AT32L021) locks RTT via PRIMASK in vendor defaults. Add clamped
+ * BASEPRI tuning together with the first real CM3+ board preset (AGENTS §2.6). */
 /* clang-format on */
 
 #endif /* BSP_MCU_COMMON_SEGGER_RTT_CONF_H */
