@@ -30,6 +30,7 @@ jobs:
             libnewlib-arm-none-eabi
 
       - name: Verify upstream keel skeleton purity
+        if: github.repository == 'netube99/keel'
         run: python3 tools/check.py arch --upstream
 
       - name: Run full strict keel CI gate
