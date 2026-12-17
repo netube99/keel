@@ -7,7 +7,7 @@
 #include "core/reset.h"
 #include "core/ringbuf.h"
 #include "core/types.h"
-#include "tests/test_harness.h"
+#include "tests/keel/test_harness.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>

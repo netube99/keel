@@ -17,7 +17,8 @@ Infrastructure bloat is treated as a build failure. `tools/check.py arch` enforc
 - `core/*.[ch]` <= **900 LOC** total
 - `CMakeLists.txt` <= **280 LOC** and `cmake/*.cmake` <= **300 LOC** total
 - `tools/check.py` <= **600 LOC**
-- Total non-`third_party/`, non-`demo_*` infrastructure + core tests <= **4,000 LOC**
+- `bsp_infra` (`bsp/keel_*.h`, `bsp/mcu/common/`, `bsp/rtos/freertos/`) <= **1,250 LOC**
+- Total `keel` infrastructure + `tests/keel/` core tests (`keel_infra`) <= **4,000 LOC** (product code in `drivers/`, `middleware/`, `targets/`, `bsp/bsp_*.h`, `bsp/boards/`, `bsp/mcu/<mcu>/`, `tests/product/`, and product `tools/` is uncapped downstream; upstream CI enforces zero non-`demo_*` product-zone files via `tools/check.py arch --upstream`)
 
 **One-In-One-Out Rule**: Never raise budget ceilings to accommodate growth. Delete dead code or consolidate redundant logic before adding new infrastructure lines.
 

@@ -7,8 +7,8 @@
 #include "core/reset.h"
 #include "core/ringbuf.h"
 #include "core/types.h"
-#include "tests/host_port.h"
-#include "tests/test_harness.h"
+#include "tests/keel/host_port.h"
+#include "tests/keel/test_harness.h"
 #include <inttypes.h>
 #include <limits.h>
 #include <setjmp.h>
