@@ -1,4 +1,4 @@
-#include "cortex_m.h"
+#include "bsp/keel_bsp.h"
 #include "mcu_port.h"
 
 #define CLOCK_POLL_TIMEOUT 0x10000u
@@ -31,6 +31,14 @@ static keel_err_t wait_crm_flag(uint32_t flag, uint32_t max_polls)
         count--;
     }
     return (crm_flag_get(flag) == SET) ? KEEL_OK : KEEL_ERR_TIMEOUT;
+}
+
+/* SDK CRM_PLL_MULT_n enum encodes factor n as n-2 below 16, and n-1 from 16 upward. */
+static uint32_t pll_mult_factor(crm_pll_mult_type mult)
+{
+    uint32_t raw = (uint32_t)mult;
+
+    return (raw < 14u) ? (raw + 2u) : (raw + 1u);
 }
 
 keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_clk_src_t *out_src)
@@ -105,36 +113,22 @@ keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_cl
         return KEEL_ERR_TIMEOUT;
     }
 
-    system_core_clock_update();
+    /* Derive HCLK locally (AHB/APB dividers are 1) instead of the SDK
+       system_core_clock_update(), whose 64-bit PLL path pulls __aeabi_uldivmod in. */
+    if (src == AT32L021_CLK_SRC_HEXT)
+    {
+        system_core_clock = HEXT_VALUE * pll_mult_factor(cfg->hext_pll_mult);
+    }
+    else
+    {
+        system_core_clock = (HICK_VALUE >> 1u) * pll_mult_factor(cfg->hick_div2_pll_mult);
+    }
+
     if (out_src != NULL)
     {
         *out_src = src;
     }
     return KEEL_OK;
-}
-
-void at32l021_port_clock_deinit_hick(void)
-{
-    uint32_t count = CLOCK_POLL_TIMEOUT;
-
-    if (crm_sysclk_switch_status_get() == CRM_SCLK_HICK)
-    {
-        return;
-    }
-
-    crm_clock_source_enable(CRM_CLOCK_SOURCE_HICK, TRUE);
-    (void)wait_crm_flag(CRM_HICK_STABLE_FLAG, CLOCK_POLL_TIMEOUT);
-
-    crm_sysclk_switch(CRM_SCLK_HICK);
-    while ((crm_sysclk_switch_status_get() != CRM_SCLK_HICK) && (count > 0u))
-    {
-        count--;
-    }
-
-    crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL, FALSE);
-    crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
-    flash_psr_set(FLASH_WAIT_CYCLE_0);
-    system_core_clock_update();
 }
 
 uint32_t keel_bsp_cpu_clock_hz(void)

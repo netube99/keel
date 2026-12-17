@@ -1,56 +1,44 @@
 # Architecture & Structural Invariants
 
-## 1. Layered DAG, Ownership Prefix & OS Boundary
+## 1. Layered `#include` DAG & Ownership
 
 ```text
-targets/<t>/        ──> bsp/keel_*.h, [bsp/bsp_*.h | bsp/demo_*.h], [middleware/], [drivers/], core/, [FreeRTOS if allowed]
-middleware/         ──> drivers/, core/                               (middleware/rtos/ may use native FreeRTOS)
+targets/<t>/        ──> bsp/keel_bsp.h, [bsp/bsp_*.h], [bsp/boards/<board>/board.h], [bsp/mcu/common/], [middleware/], [drivers/], core/, [native RTOS if enabled]
+middleware/         ──> drivers/, core/                               (middleware/rtos/ may use native RTOS)
 drivers/            ──> core/
-bsp/keel_*.h        ──> core/                                         (pure infrastructure contracts; zero drivers/demo)
-bsp/bsp_*.h         ──> drivers/, core/, bsp/keel_*.h                 (product hardware contracts; zero vendor SDKs)
-bsp/boards/<board>/ ──> bsp/*.h, drivers/, bsp/mcu/<mcu>/, core/      (never targets/* or sibling boards)
-bsp/mcu/<mcu>/      ──> bsp/keel_*.h, core/, third_party/             (never targets/* or bsp/boards/*)
-bsp/rtos/<rtos>/    ──> bsp/keel_*.h, core/, third_party/
+bsp/keel_bsp.h      ──> core/                                         (minimal core hardware contract; zero SDK/drivers)
+bsp/bsp_*.h         ──> drivers/, core/, bsp/keel_bsp.h               (product board contracts; zero vendor SDKs)
+bsp/boards/<board>/ ──> bsp/*.h, drivers/, bsp/mcu/<mcu>/, core/, [bsp/rtos/] (never targets/* or sibling boards; board.h may expose MCU pin macros)
+bsp/mcu/<mcu>/      ──> bsp/keel_bsp.h, bsp/mcu/common/, core/, third_party/ (never targets/* or bsp/boards/*)
+bsp/rtos/<rtos>/    ──> bsp/keel_bsp.h, core/, third_party/
+core/               ──> C17 freestanding headers, core/, generated fw_meta_gen.h (zero hardware, ISA, RTOS, or SDK assumptions)
 ```
 
-- **Explicit namespace ownership**:
-  - `keel_*` / `KEEL_*` identifies `keel` core infrastructure APIs, macros, and base hardware/boot porting contracts (`core/*`, `bsp/keel_bsp.h`, `bsp/keel_boot.h`, `core/keel_osal_port.h`).
-  - `demo_*` identifies permanent official reference exemplars (`targets/demo_*`, `drivers/demo_*`, `middleware/demo_*`, `bsp/demo_*.h`, `bsp/boards/demo_*`, `bsp/mcu/demo_*`, `tests/test_demo_*`) compiled only when explicitly selected via `KEEL_TARGET=demo_*`. Non-`demo_*` files may never include any `demo_*` header.
-- **Flat layout**: `.h` and `.c` live side-by-side per layer, included by repo-root path (`#include "<layer>/<file>.h"`).
-- **Two-zone OS isolation**:
-  - **Zone A** (`core/`, `drivers/`, portable `middleware/`): strictly OS- and hardware-agnostic; never includes RTOS or vendor SDK headers.
-  - **Zone B** (RTOS-enabled `targets/<t>/` and `middleware/rtos/`): may call native RTOS APIs directly while remaining free of vendor SDK and board/MCU headers.
-- **No global HAL**: Reusable `drivers/` stay passive via injected `*_ops_t` callbacks; `bsp/` talks directly to native vendor SDKs.
-- **Atomic BSP primitives & target-owned startup**: `bsp/keel_bsp.h` provides orthogonal hardware primitives (clock, watchdog, diag, reset reason, fault dump, fatal). Targets orchestrate their own startup flow (conventional Apps follow the 3-stage pattern demonstrated in `targets/demo_app/`, while low-power wakeup and bootloaders stay free of forced stages).
-- **Target isolation**: `targets/<A>/` never includes `targets/<B>/`. Each `targets/<t>/target.cmake` declaratively whitelists `KEEL_TARGET_ALLOWED_OSAL`, `KEEL_TARGET_USE_DRIVERS`, `KEEL_TARGET_DRIVERS`, `KEEL_TARGET_USE_MIDDLEWARE`, `KEEL_TARGET_MIDDLEWARE`, `KEEL_BOARD_MODULES`, `KEEL_TARGET_LOG_LEVEL`, and `KEEL_TARGET_STACK_LIMIT`.
-- **Read-only `third_party/`**: Included as `SYSTEM`, compiled with `-w`, never formatted or modified in place.
+- **Namespace ownership**:
+  - `keel_*` / `KEEL_*` identifies core infrastructure (`core/*`, `bsp/keel_bsp.h`).
+  - `demo_*` identifies disposable reference targets/boards compiled only by `demo_*` presets. Non-`demo_*` files never `#include` any `demo_*` header (verified in `~100 ms` by `python3 tools/check.py arch`).
+- **Flat layout & read-only dependencies**: `.h` and `.c` live side-by-side per layer and use repo-root paths (`#include "<layer>/<file>.h"`). Board-local headers (`board.h`, `board_memmap.h`), MCU common/SDK headers and native RTOS headers may be included unqualified through target-scoped include paths. `third_party/` submodules are strictly read-only, included as `SYSTEM`, and compiled with `-w`.
 
-## 2. Multi-Firmware Lifecycle & Binary ABI
+## 2. Two-Zone OS Boundary & Concurrency Idioms
 
-Bootloaders and applications are always **independently linked executables** with zero shared syscall/jump tables. Cross-firmware compatibility relies solely on three frozen contracts:
+`keel` rejects heavy OSAL wrappers that duplicate or cripple native RTOS capabilities:
 
-1. **Fixed-Offset Firmware Identity (`core/fw_info.h`, 128 B)**:
-   - Linked at `ORIGIN(FLASH) + _keel_fw_info_offset` (verified by linker `ASSERT`).
-   - Self-describing via `abi_major` + `struct_size` (`KEEL_FW_INFO_HAS_FIELD()`, `keel_fw_info_decode_raw()`), never manual minor-version counters.
-2. **Self-Sizing Handoff Packet (`core/boot_handoff.h`)**:
-   - Frozen 20-byte header with `crc32` at offset `16` covering `[0..15] + [20..struct_size)`.
-   - Append-only forever: existing offsets never change; `struct_size` is compiler-populated (`KEEL_BOOT_HANDOFF_HAS_FIELD()`); `boot_caps` is derived at compile time from Boot's `BOOT_FEAT_*` flags.
-   - Generic reset causes (`KEEL_RESET_*`, `keel_reset_cause_str()`) live in `core/reset.h` so standalone single-firmware builds have zero dependency on `core/boot_handoff.h`.
-3. **Two-Tier Retained State, Slot Addressing & Transitions**:
-   - **Slot vs Role decoupling**: `EXEC` slots declare a unique `SLOT_ID` (defaults to `FW_ID` if omitted). `FW_ID` may repeat across multiple physical slots, supporting both heterogenous multi-firmware layouts and homogenous A/B dual-slot OTA.
-   - **Tier 1 (Backup registers, `token` + `~token`)**: Survives SRAM-loss low-power modes; carries target `slot_id`, wakeup/boot mode, unconfirmed attempt counter, and confirmed flag. Compiled only in non-standalone builds.
-   - **Tier 2 (Fixed top-of-SRAM, 32-byte aligned)**: Separate `RAM_FAULT` (always reserved; Boot peeks non-destructively, App consumes and clears) and `RAM_HANDOFF` (multi-firmware only; `0 B` in standalone).
-   - **Transition topology**: Only `Boot -> App` jumps directly (after `keel_boot_pre_jump_hook()`, masking IRQs, resetting SysTick/NVIC, updating VTOR, and setting MSP). `App <-> App` and `App -> Boot` always use soft reset (`keel_boot_reboot_to`) so peripherals reset atomically.
+- **Zone A** (`core/`, `drivers/`, portable `middleware/`): Strictly OS- and hardware-agnostic. Never includes RTOS or vendor SDK headers; relies only on `core/` data structures and the 5 timebase/IRQ primitives declared in `core/port.h` (`keel_irq_save`, `keel_irq_restore`, `keel_wfi_from_irq_disabled`, `keel_tick_ms`, `keel_delay_ms`), which `bsp/` implements at link time.
+- **Zone B** (RTOS-enabled `targets/<t>/`, `middleware/rtos/`, and RTOS board modules): Calls native RTOS static APIs (`xTaskCreateStatic`, `xQueueCreateStatic`, `xTaskNotifyWait`, `xSemaphoreCreateMutexStatic`) directly. Baremetal targets, `core/`, and `drivers/` cannot compile native RTOS headers; portable `middleware/` RTOS includes are restricted to `middleware/rtos/` by the arch gate, which stays a fast include/ownership check instead of parsing `target.cmake`.
 
-## 3. Modular BSP & Build Governance
+Standard solutions for real embedded concurrency without an `osal_mutex` / `osal_sem` layer:
+1. **Bus Sharing & Async DMA/IRQ Transfers (`drivers/*_ops_t`)**: Keep device drivers passive and synchronous (e.g., `ops->xfer(ctx, tx, rx, len, timeout_ms)`). The `bsp/` implementation performs bounded polling/WFI on baremetal or `ulTaskNotifyTake()` on FreeRTOS. Multi-device bus serialization belongs either to a single-owner Zone B service task (preferred) or a physical-bus lock inside `bsp_spi_bus.c`—never inside individual chip drivers.
+2. **ISR-to-Task Streams & Short Critical Sections**: Use lock-free SPSC `core/ringbuf.h` (supporting 2-segment `memcpy` and zero-copy linear DMA spans with ARMv6-M-safe load/store atomics) or `keel_irq_save()` / `keel_irq_restore()`. ISRs above RTOS syscall priority never invoke RTOS APIs.
+3. **Shared Stateful Middleware**: Prefer single-task ownership in Zone B. Where direct multi-task calls are essential (e.g., `core/log.h`), expose optional `lock_fn` / `unlock_fn` hooks (`NULL` on baremetal; bypassed automatically in single-core fault/panic mode).
 
-- **Single source of truth for memory**: `bsp/boards/<board>/memory_map.cmake` declares physical Flash/RAM bounds, retained sizes, and `EXEC`/`DATA` slots (with `SLOT_ID` and `FW_ID`). `cmake/keel_memory_map.cmake` validates alignment/non-overlap at configure time and generates `keel_memory_regions.ld` and private `keel_memory_map.h` (`KEEL_MEM_LOOKUP_EXEC_SLOT`).
-- **Selective board assembly**: `board_core.c` contains zero App peripheral ISRs; opt-in board domain modules compile only when listed in `KEEL_BOARD_MODULES` via `keel_board_compose_sources()`. Standalone builds omit multi-firmware BSP code and link weak `keel_boot_*` defaults automatically.
-- **Uniform target policy**: One preset = one isolated `build/<preset>/` directory. `keel_target_policy` applies `KEEL_LOG_COMPILE_LEVEL` and `-Wstack-usage` uniformly across all self-owned firmware libraries (`KEEL_TARGET_LOG_LEVEL="NONE"` compiles out logging on embedded targets).
-- **Reproducible builds**: `-fmacro-prefix-map` and `-fdebug-prefix-map` strip host paths; tagged artifacts include Git hash and dirty state.
+## 3. Target Autonomy, Multi-Firmware Repositories & Host Verification
 
-## 4. Target Design Envelope
+- **Target-owned `main(void)`**: Every `targets/<t>/main.c` owns `int main(void)` directly—preserving cycle-0 hardware control for fast low-power wakeup, actuator safe-off, or RTOS startup. Each `targets/<t>/target.cmake` selects one explicit runtime (`baremetal` or `freertos`), compile-time log level, stack-frame limit, and explicit `drivers/` / `middleware/` source whitelists (layer-relative entries: `foo` maps to `<layer>/foo.c`). `targets/<A>/` never includes `targets/<B>/`.
+- **Multi-firmware builds without protocol lock-in**: A repository may define independent `targets/boot/` and `targets/app/` executables built via separate `CMakePresets.json` entries. They share physical partition constants through the board's `board_memmap.h` and preserve crash diagnostics across resets via top-of-SRAM `.ram_fault`, while choosing their own boot/OTA image format (e.g., MCUboot or custom product headers).
+- **Non-invasive host testing (`host_tests*`)**: Host presets set no `KEEL_BOARD` and do **not** compile embedded `main(void)` firmware loops as fake CLI binaries. They build only `keel_core`, optional `drivers/` / `middleware/` source whitelists (host cache variables `KEEL_TARGET_DRIVERS` / `KEEL_TARGET_MIDDLEWARE`), and `tests/` executables against the test-owned POSIX port (`tests/host_port.c`) to run unit, sanitizer (ASan/UBSan/TSan), and FreeRTOS POSIX concurrency suites under `ctest`.
 
-- **Language**: Strict ISO **C17** (`CMAKE_C_EXTENSIONS OFF`), with C++17 header compatibility verified on host.
-- **Architecture**: 32-bit flat-address-space MCUs with `CHAR_BIT == 8` (out of scope: 8-bit/segmented MCUs and non-8-bit-`char` DSPs).
-- **Memory discipline**: Static allocation only; zero dynamic heap enforced at link time; all boundaries machine-verified via `tools/check.py`.
+## 4. Memory Layout SSOT & Physical Safety Envelope
+
+- **Target envelope**: 32-bit flat-address-space MCUs (`CHAR_BIT == 8`), ISO C17 (`CMAKE_C_EXTENSIONS OFF`; GCC/Clang type-trait builtins confined to the `core/types.h` array guard), C++17 header compatibility, reproducible path mapping (`-fmacro-prefix-map` / `-fdebug-prefix-map` for source and build paths), and static allocation only.
+- **Zero dynamic heap by linker physics**: Embedded targets reject `malloc`, `calloc`, `realloc`, `free`, and newlib reentrant `_malloc_r`, `_calloc_r`, `_realloc_r`, `_free_r` at link time via `-Wl,--wrap`, backed by a fatal `_sbrk` trap.
+- **C-preprocessed native `.ld.S`**: Boards declare physical Flash/RAM bounds and optional slots once in `board_memmap.h` (shared between C17 `_Static_assert` checks and `${CMAKE_C_COMPILER} -E -P -x c` preprocessing of native `board.ld.S`). This preserves 100% native linker-script control (`ITCM`, `DTCM`, `CCM`, non-cached DMA sections) while pinning `._stack` at the bottom of RAM (overflow faults immediately) and `.ram_fault` at the top of physical SRAM.

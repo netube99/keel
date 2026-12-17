@@ -1,293 +1,181 @@
 #include "core/ringbuf.h"
 #include "core/assert.h"
-
-#include <stdatomic.h>
-#include <stddef.h>
+#include <stdbool.h>
 #include <string.h>
-
 static bool is_power_of_two(size_t val)
 {
     return (val >= 2u) && ((val & (val - 1u)) == 0u);
 }
-
+/* Shared index arithmetic: used/available bytes and contiguous wrap chunk. */
+static inline size_t rb_used(size_t head, size_t tail)
+{
+    return (size_t)(head - tail);
+}
+static inline size_t rb_chunk(size_t idx, size_t cap, size_t len)
+{
+    size_t first = cap - idx;
+    return (first < len) ? first : len;
+}
 keel_err_t keel_ringbuf_init(keel_ringbuf_t *rb, uint8_t *buf, size_t size)
 {
     if ((rb == NULL) || (buf == NULL) || !is_power_of_two(size))
     {
         return KEEL_ERR_INVALID_ARG;
     }
-
     rb->buf = buf;
     rb->mask = size - 1u;
-    atomic_store_explicit(&rb->head, 0u, memory_order_relaxed);
-    atomic_store_explicit(&rb->tail, 0u, memory_order_relaxed);
+    rb->head = 0u;
+    rb->tail = 0u;
     return KEEL_OK;
 }
-
 void keel_ringbuf_clear(keel_ringbuf_t *rb)
 {
-    if (rb != NULL)
-    {
-        atomic_store_explicit(&rb->head, 0u, memory_order_relaxed);
-        atomic_store_explicit(&rb->tail, 0u, memory_order_relaxed);
-    }
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL));
+    KEEL_ATOMIC_STORE_REL(&rb->head, 0u);
+    KEEL_ATOMIC_STORE_REL(&rb->tail, 0u);
 }
-
 size_t keel_ringbuf_avail(const keel_ringbuf_t *rb)
 {
-    size_t cap = 0u;
     size_t tail = 0u;
-    size_t head = 0u;
-    size_t avail = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL))
-    {
-        return 0u;
-    }
-
-    cap = rb->mask + 1u;
-    tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
-    head = atomic_load_explicit(&rb->head, memory_order_acquire);
-    avail = (size_t)(head - tail);
-    return (avail > cap) ? cap : avail;
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL));
+    tail = rb->tail;
+    return rb_used(KEEL_ATOMIC_LOAD_ACQ(&rb->head), tail);
 }
-
 size_t keel_ringbuf_free(const keel_ringbuf_t *rb)
 {
-    if ((rb == NULL) || (rb->buf == NULL))
-    {
-        return 0u;
-    }
-
-    return (rb->mask + 1u) - keel_ringbuf_avail(rb);
+    size_t head = 0u;
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL));
+    head = rb->head;
+    return (rb->mask + 1u) - rb_used(head, KEEL_ATOMIC_LOAD_ACQ(&rb->tail));
 }
-
 keel_err_t keel_ringbuf_push(keel_ringbuf_t *rb, uint8_t byte)
 {
     size_t head = 0u;
-    size_t tail = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL))
+    size_t used = 0u;
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL));
+    head = rb->head;
+    used = rb_used(head, KEEL_ATOMIC_LOAD_ACQ(&rb->tail));
+    if (used > rb->mask)
     {
-        return KEEL_ERR_INVALID_ARG;
+        return KEEL_ERR_FULL;
     }
-
-    head = atomic_load_explicit(&rb->head, memory_order_relaxed);
-    tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
-    if ((size_t)(head - tail) > rb->mask)
-    {
-        return KEEL_ERR_NO_MEM;
-    }
-
     rb->buf[head & rb->mask] = byte;
-    atomic_store_explicit(&rb->head, head + 1u, memory_order_release);
+    KEEL_ATOMIC_STORE_REL(&rb->head, head + 1u);
     return KEEL_OK;
 }
-
 keel_err_t keel_ringbuf_pop(keel_ringbuf_t *rb, uint8_t *out_byte)
 {
-    size_t head = 0u;
     size_t tail = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (out_byte == NULL))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
-    head = atomic_load_explicit(&rb->head, memory_order_acquire);
-    if (head == tail)
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (out_byte != NULL));
+    tail = rb->tail;
+    if (KEEL_ATOMIC_LOAD_ACQ(&rb->head) == tail)
     {
         return KEEL_ERR_EMPTY;
     }
-
     *out_byte = rb->buf[tail & rb->mask];
-    atomic_store_explicit(&rb->tail, tail + 1u, memory_order_release);
+    KEEL_ATOMIC_STORE_REL(&rb->tail, tail + 1u);
     return KEEL_OK;
 }
-
-size_t keel_ringbuf_write(keel_ringbuf_t *rb, const uint8_t *data, size_t len)
-{
-    size_t head = 0u;
-    size_t tail = 0u;
-    size_t cap = 0u;
-    size_t free_bytes = 0u;
-    size_t to_write = 0u;
-    size_t idx = 0u;
-    size_t first = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (data == NULL) || (len == 0u))
-    {
-        return 0u;
-    }
-
-    cap = rb->mask + 1u;
-    head = atomic_load_explicit(&rb->head, memory_order_relaxed);
-    tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
-    free_bytes = cap - (size_t)(head - tail);
-    to_write = (len < free_bytes) ? len : free_bytes;
-
-    if (to_write == 0u)
-    {
-        return 0u;
-    }
-
-    idx = head & rb->mask;
-    first = cap - idx;
-    if (first > to_write)
-    {
-        first = to_write;
-    }
-
-    memcpy(&rb->buf[idx], data, first);
-    if (to_write > first)
-    {
-        memcpy(&rb->buf[0], &data[first], to_write - first);
-    }
-
-    atomic_store_explicit(&rb->head, head + to_write, memory_order_release);
-    return to_write;
-}
-
-size_t keel_ringbuf_read(keel_ringbuf_t *rb, uint8_t *out_data, size_t len)
-{
-    size_t head = 0u;
-    size_t tail = 0u;
-    size_t cap = 0u;
-    size_t avail = 0u;
-    size_t to_read = 0u;
-    size_t idx = 0u;
-    size_t first = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (out_data == NULL) || (len == 0u))
-    {
-        return 0u;
-    }
-
-    cap = rb->mask + 1u;
-    tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
-    head = atomic_load_explicit(&rb->head, memory_order_acquire);
-    avail = (size_t)(head - tail);
-    to_read = (len < avail) ? len : avail;
-
-    if (to_read == 0u)
-    {
-        return 0u;
-    }
-
-    idx = tail & rb->mask;
-    first = cap - idx;
-    if (first > to_read)
-    {
-        first = to_read;
-    }
-
-    memcpy(out_data, &rb->buf[idx], first);
-    if (to_read > first)
-    {
-        memcpy(&out_data[first], &rb->buf[0], to_read - first);
-    }
-
-    atomic_store_explicit(&rb->tail, tail + to_read, memory_order_release);
-    return to_read;
-}
-
 size_t keel_ringbuf_write_span(keel_ringbuf_t *rb, uint8_t **out_ptr)
 {
     size_t head = 0u;
-    size_t tail = 0u;
     size_t cap = 0u;
     size_t free_bytes = 0u;
     size_t idx = 0u;
-    size_t contiguous = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (out_ptr == NULL))
-    {
-        return 0u;
-    }
-
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (out_ptr != NULL));
     cap = rb->mask + 1u;
-    head = atomic_load_explicit(&rb->head, memory_order_relaxed);
-    tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
-    free_bytes = cap - (size_t)(head - tail);
-    if (free_bytes == 0u)
-    {
-        *out_ptr = NULL;
-        return 0u;
-    }
-
+    head = rb->head;
+    free_bytes = cap - rb_used(head, KEEL_ATOMIC_LOAD_ACQ(&rb->tail));
     idx = head & rb->mask;
-    contiguous = cap - idx;
-    *out_ptr = &rb->buf[idx];
-    return (free_bytes < contiguous) ? free_bytes : contiguous;
+    *out_ptr = (free_bytes == 0u) ? NULL : &rb->buf[idx];
+    return rb_chunk(idx, cap, free_bytes);
 }
-
 void keel_ringbuf_write_commit(keel_ringbuf_t *rb, size_t len)
 {
     size_t head = 0u;
-    size_t tail = 0u;
-    size_t cap = 0u;
     size_t free_bytes = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (len == 0u))
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL));
+    if (len == 0u)
     {
         return;
     }
-
-    cap = rb->mask + 1u;
-    head = atomic_load_explicit(&rb->head, memory_order_relaxed);
-    tail = atomic_load_explicit(&rb->tail, memory_order_acquire);
-    free_bytes = cap - (size_t)(head - tail);
-    KEEL_ASSERT(len <= free_bytes);
-
-    atomic_store_explicit(&rb->head, head + len, memory_order_release);
+    head = rb->head;
+    free_bytes = (rb->mask + 1u) - rb_used(head, KEEL_ATOMIC_LOAD_ACQ(&rb->tail));
+    KEEL_ASSERT((len <= free_bytes) &&
+                (len <= rb_chunk(head & rb->mask, rb->mask + 1u, free_bytes)));
+    KEEL_ATOMIC_STORE_REL(&rb->head, head + len);
 }
-
 size_t keel_ringbuf_read_span(const keel_ringbuf_t *rb, const uint8_t **out_ptr)
 {
-    size_t head = 0u;
     size_t tail = 0u;
     size_t cap = 0u;
     size_t avail = 0u;
     size_t idx = 0u;
-    size_t contiguous = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (out_ptr == NULL))
-    {
-        return 0u;
-    }
-
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (out_ptr != NULL));
     cap = rb->mask + 1u;
-    tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
-    head = atomic_load_explicit(&rb->head, memory_order_acquire);
-    avail = (size_t)(head - tail);
-    if (avail == 0u)
-    {
-        *out_ptr = NULL;
-        return 0u;
-    }
-
+    tail = rb->tail;
+    avail = rb_used(KEEL_ATOMIC_LOAD_ACQ(&rb->head), tail);
     idx = tail & rb->mask;
-    contiguous = cap - idx;
-    *out_ptr = &rb->buf[idx];
-    return (avail < contiguous) ? avail : contiguous;
+    *out_ptr = (avail == 0u) ? NULL : &rb->buf[idx];
+    return rb_chunk(idx, cap, avail);
 }
-
 void keel_ringbuf_read_consume(keel_ringbuf_t *rb, size_t len)
 {
-    size_t head = 0u;
     size_t tail = 0u;
     size_t avail = 0u;
-
-    if ((rb == NULL) || (rb->buf == NULL) || (len == 0u))
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL));
+    if (len == 0u)
     {
         return;
     }
-
-    tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
-    head = atomic_load_explicit(&rb->head, memory_order_acquire);
-    avail = (size_t)(head - tail);
-    KEEL_ASSERT(len <= avail);
-
-    atomic_store_explicit(&rb->tail, tail + len, memory_order_release);
+    tail = rb->tail;
+    avail = rb_used(KEEL_ATOMIC_LOAD_ACQ(&rb->head), tail);
+    KEEL_ASSERT((len <= avail) && (len <= rb_chunk(tail & rb->mask, rb->mask + 1u, avail)));
+    KEEL_ATOMIC_STORE_REL(&rb->tail, tail + len);
+}
+size_t keel_ringbuf_write(keel_ringbuf_t *rb, const uint8_t *data, size_t len)
+{
+    size_t total = 0u;
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (data != NULL));
+    while (total < len)
+    {
+        uint8_t *dst = NULL;
+        size_t n = keel_ringbuf_write_span(rb, &dst);
+        if (n > (len - total))
+        {
+            n = len - total;
+        }
+        if (n == 0u)
+        {
+            break;
+        }
+        KEEL_ASSERT(dst != NULL);
+        (void)memcpy(dst, &data[total], n);
+        keel_ringbuf_write_commit(rb, n);
+        total += n;
+    }
+    return total;
+}
+size_t keel_ringbuf_read(keel_ringbuf_t *rb, uint8_t *out_data, size_t len)
+{
+    size_t total = 0u;
+    KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (out_data != NULL));
+    while (total < len)
+    {
+        const uint8_t *src = NULL;
+        size_t n = keel_ringbuf_read_span(rb, &src);
+        if (n > (len - total))
+        {
+            n = len - total;
+        }
+        if (n == 0u)
+        {
+            break;
+        }
+        KEEL_ASSERT(src != NULL);
+        (void)memcpy(&out_data[total], src, n);
+        keel_ringbuf_read_consume(rb, n);
+        total += n;
+    }
+    return total;
 }

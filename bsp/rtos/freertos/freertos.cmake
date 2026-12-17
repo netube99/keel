@@ -8,66 +8,15 @@ if(NOT DEFINED FREERTOS_PORT_LIBS)
     set(FREERTOS_PORT_LIBS "")
 endif()
 
-# Allow custom port overrides (e.g., ARM_CM7, RISC-V, SMP) via KEEL_FREERTOS_PORT_SRCS / KEEL_FREERTOS_PORT_INC
-if(DEFINED KEEL_FREERTOS_PORT_SRCS AND DEFINED KEEL_FREERTOS_PORT_INC)
-    set(FREERTOS_PORT_SRCS ${KEEL_FREERTOS_PORT_SRCS})
-    set(FREERTOS_PORT_INC ${KEEL_FREERTOS_PORT_INC})
-    if(NOT DEFINED KEEL_FREERTOS_PORT_DEF)
-        set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_CUSTOM=1)
-    else()
-        set(FREERTOS_PORT_DEF "${KEEL_FREERTOS_PORT_DEF}")
-    endif()
-elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
+# Built-in ports compiled by active presets (ARM_CM0 firmware, POSIX host tests).
+# A new MCU/RTOS port arrives together with a real board preset (AGENTS §2.6).
+if(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0/port.c
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0/portasm.c
     )
-    set(FREERTOS_PORT_INC
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0
-    )
+    set(FREERTOS_PORT_INC ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0)
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM0=1)
-elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM3")
-    set(FREERTOS_PORT_SRCS
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM3/port.c
-    )
-    set(FREERTOS_PORT_INC
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM3
-    )
-    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM3=1)
-elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM4F")
-    set(FREERTOS_PORT_SRCS
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F/port.c
-    )
-    set(FREERTOS_PORT_INC
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F
-    )
-    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM4F=1)
-elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM7")
-    set(FREERTOS_PORT_SRCS
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM7/r0p1/port.c
-    )
-    set(FREERTOS_PORT_INC
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM7/r0p1
-    )
-    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM7=1)
-elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM33_NTZ")
-    set(FREERTOS_PORT_SRCS
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure/port.c
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure/portasm.c
-    )
-    set(FREERTOS_PORT_INC
-        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM33_NTZ/non_secure
-    )
-    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM33_NTZ=1)
-elseif(KEEL_FREERTOS_PORT STREQUAL "RISC_V")
-    set(FREERTOS_PORT_SRCS
-        ${FREERTOS_SRC_DIR}/portable/GCC/RISC-V/port.c
-        ${FREERTOS_SRC_DIR}/portable/GCC/RISC-V/portASM.S
-    )
-    set(FREERTOS_PORT_INC
-        ${FREERTOS_SRC_DIR}/portable/GCC/RISC-V
-    )
-    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_RISCV=1)
 elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/ThirdParty/GCC/Posix/port.c
@@ -82,7 +31,7 @@ elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
 else()
     message(FATAL_ERROR
         "Unsupported KEEL_FREERTOS_PORT='${KEEL_FREERTOS_PORT}'. "
-        "Use a built-in port or define KEEL_FREERTOS_PORT_SRCS & KEEL_FREERTOS_PORT_INC."
+        "Use ARM_CM0 or POSIX; add a real port and preset for new MCUs."
     )
 endif()
 
@@ -96,48 +45,30 @@ add_library(freertos_kernel STATIC
     ${FREERTOS_PORT_SRCS}
 )
 
-# Target-scoped RTOS macros (NEVER global add_compile_definitions — Zone A stays isolated)
-target_compile_definitions(freertos_kernel
-    PUBLIC
-        KEEL_USE_FREERTOS=1
-        ${FREERTOS_PORT_DEF}
-)
-
+# Target-scoped RTOS macros (never global add_compile_definitions: Zone A stays isolated)
+target_compile_definitions(freertos_kernel PUBLIC KEEL_USE_FREERTOS=1 ${FREERTOS_PORT_DEF})
 target_include_directories(freertos_kernel
-    SYSTEM PUBLIC
-        ${FREERTOS_SRC_DIR}/include
-        ${FREERTOS_PORT_INC}
-    PUBLIC
-        ${CMAKE_CURRENT_LIST_DIR}
+    SYSTEM PUBLIC ${FREERTOS_SRC_DIR}/include ${FREERTOS_PORT_INC}
+    PUBLIC ${CMAKE_CURRENT_LIST_DIR}
 )
-
-# Expose ONLY board cfg/freertos/ so callers see freertos_port_cfg.h without leaking BOARD_DIR
-if(DEFINED BOARD_DIR AND EXISTS "${BOARD_DIR}/cfg/freertos")
-    target_include_directories(freertos_kernel PUBLIC ${BOARD_DIR}/cfg/freertos)
+# Expose ONLY board cfg/freertos/ so callers see freertos_port_cfg.h without leaking the board root.
+if(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
+    target_include_directories(freertos_kernel PUBLIC ${KEEL_BOARD_DIR}/cfg/freertos)
 endif()
-
-target_link_libraries(freertos_kernel
-    PUBLIC
-        ${FREERTOS_PORT_LIBS}
-        keel_core
-    PRIVATE
-        keel_arch_flags
-)
-
+target_link_libraries(freertos_kernel PUBLIC ${FREERTOS_PORT_LIBS} keel_core)
+if(TARGET keel_arch_flags)
+    target_link_libraries(freertos_kernel PRIVATE keel_arch_flags)
+endif()
 target_compile_options(freertos_kernel PRIVATE -w)
 if(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     target_compile_definitions(freertos_kernel PRIVATE _GNU_SOURCE)
 endif()
 
-add_library(keel_rtos OBJECT
-    ${CMAKE_CURRENT_LIST_DIR}/osal_freertos.c
-)
-
-target_link_libraries(keel_rtos
-    PUBLIC
-        freertos_kernel
-        keel_core
-    PRIVATE
-        keel_arch_flags
-        project_warnings
-)
+add_library(keel_rtos OBJECT ${CMAKE_CURRENT_LIST_DIR}/freertos_port.c)
+target_link_libraries(keel_rtos PUBLIC freertos_kernel keel_core)
+if(TARGET keel_arch_flags)
+    target_link_libraries(keel_rtos PRIVATE keel_arch_flags)
+endif()
+if(TARGET project_warnings)
+    target_link_libraries(keel_rtos PRIVATE project_warnings)
+endif()

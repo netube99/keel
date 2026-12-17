@@ -1,60 +1,47 @@
 #ifndef CORE_TYPES_H
 #define CORE_TYPES_H
-
 #include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
 #if defined(__cplusplus)
 #define KEEL_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+namespace keel
+{
+template <typename T, size_t N> constexpr size_t array_size(T (&)[N])
+{
+    return N;
+}
+} // namespace keel
+#define KEEL_ARRAY_SIZE(arr) keel::array_size(arr)
 #else
 #define KEEL_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#define KEEL_MUST_BE_ARRAY(arr)                                                                   \
+    ((int)sizeof(struct {                                                                         \
+        int check[__builtin_types_compatible_p(__typeof__(arr), __typeof__(&(arr)[0])) ? -1 : 0]; \
+    }))
+/* Element count of a true array; pointer arguments fail to compile. */
+#define KEEL_ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]) + KEEL_MUST_BE_ARRAY(arr))
 #endif
-
 KEEL_STATIC_ASSERT(CHAR_BIT == 8, "keel requires 8-bit char targets (CHAR_BIT == 8)");
-
-#ifndef KEEL_ARRAY_SIZE
-#define KEEL_ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
-#endif
-
 #ifndef KEEL_UNUSED
 #define KEEL_UNUSED(x) ((void)(x))
 #endif
-
-/**
- * @brief Explicitly discard a KEEL_NODISCARD return value on best-effort paths.
- */
-#ifndef KEEL_IGNORE_RESULT
-#define KEEL_IGNORE_RESULT(expr) \
-    do                           \
-    {                            \
-        if (expr)                \
-        {                        \
-        }                        \
-    } while (0)
-#endif
-
-#if defined(__GNUC__) || defined(__clang__) || defined(__ARMCC_VERSION)
+#if defined(__GNUC__) || defined(__clang__)
 #define KEEL_USED __attribute__((used))
 #define KEEL_WEAK __attribute__((weak))
 #define KEEL_SECTION(sec) __attribute__((section(sec)))
 #define KEEL_NODISCARD __attribute__((warn_unused_result))
 #define KEEL_ALIGNED(n) __attribute__((aligned(n)))
-#elif defined(__ICCARM__)
-#define KEEL_USED __root
-#define KEEL_WEAK __weak
-#define KEEL_SECTION(sec) __attribute__((section(sec)))
-#define KEEL_NODISCARD
-#define KEEL_ALIGNED(n) __attribute__((aligned(n)))
+/* load/store-only atomics for single-writer SPSC indices (no RMW, M0+ link-safe). */
+#define KEEL_ATOMIC_LOAD_ACQ(ptr) __atomic_load_n((ptr), __ATOMIC_ACQUIRE)
+#define KEEL_ATOMIC_STORE_REL(ptr, val) __atomic_store_n((ptr), (val), __ATOMIC_RELEASE)
 #else
-#error "Unsupported compiler: define KEEL_USED/KEEL_WEAK/KEEL_SECTION/KEEL_ALIGNED in core/types.h"
+#error "Unsupported compiler: keel requires GCC or Clang"
 #endif
-
 #if defined(__cplusplus)
 #define KEEL_NORETURN [[noreturn]]
 #else
 #define KEEL_NORETURN _Noreturn
 #endif
-
 #endif /* CORE_TYPES_H */

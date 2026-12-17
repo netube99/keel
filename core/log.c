@@ -1,32 +1,13 @@
 #include "core/log.h"
-
-#include <limits.h>
+#include "core/port.h"
+#include "core/types.h"
 #include <stdarg.h>
-#include <stdatomic.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
 #ifndef KEEL_LOG_LINE_BUF_SIZE
 #define KEEL_LOG_LINE_BUF_SIZE 128u
 #endif
-
-#define LOG_FLAG_LEFT 0x01u
-#define LOG_FLAG_ZERO 0x02u
-#define LOG_FLAG_PREC 0x04u
-
-typedef enum
-{
-    LOG_LEN_DEFAULT = 0,
-    LOG_LEN_HH = 1,
-    LOG_LEN_H = 2,
-    LOG_LEN_L = 3,
-    LOG_LEN_LL = 4,
-    LOG_LEN_Z = 5,
-    LOG_LEN_T = 6,
-    LOG_LEN_J = 7,
-} log_len_mod_t;
-
+KEEL_STATIC_ASSERT(KEEL_LOG_LINE_BUF_SIZE >= 4u, "log line buffer must fit timestamp + CRLF");
 typedef struct
 {
     char *buf;
@@ -34,43 +15,15 @@ typedef struct
     size_t pos;
     bool truncated;
 } log_buf_t;
-
-typedef struct
-{
-    uint16_t width;
-    uint16_t precision;
-    uint8_t flags;
-} log_fmt_spec_t;
-
-static _Atomic(keel_log_write_fn_t) g_write_fn = NULL;
-static _Atomic(const void *) g_write_ctx = NULL;
-static _Atomic(keel_log_tick_fn_t) g_tick_fn = NULL;
-static _Atomic(keel_log_lock_fn_t) g_lock_fn = NULL;
-static _Atomic(keel_log_unlock_fn_t) g_unlock_fn = NULL;
-static _Atomic(void *) g_lock_ctx = NULL;
-static _Atomic(keel_log_write_fn_t) g_panic_write_fn = NULL;
-static _Atomic(const void *) g_panic_write_ctx = NULL;
-static _Atomic uint32_t g_panic_mode = 0u;
-static _Atomic int g_log_level = (int)KEEL_LOG_LEVEL_INFO;
-
-static char level_char(keel_log_level_t level)
-{
-    switch (level)
-    {
-    case KEEL_LOG_LEVEL_ERROR:
-        return 'E';
-    case KEEL_LOG_LEVEL_WARN:
-        return 'W';
-    case KEEL_LOG_LEVEL_INFO:
-        return 'I';
-    case KEEL_LOG_LEVEL_DEBUG:
-        return 'D';
-    default:
-        return '?';
-    }
-}
-
-static void buf_putc(log_buf_t *out, char ch)
+/* Startup-configured sink; panic path reads these after the volatile flag (IRQ-masked). */
+static keel_log_write_fn_t g_write_fn = NULL;
+static const void *g_write_ctx = NULL;
+static keel_log_lock_fn_t g_lock_fn = NULL;
+static keel_log_unlock_fn_t g_unlock_fn = NULL;
+static void *g_lock_ctx = NULL;
+static keel_log_level_t g_level = KEEL_LOG_LEVEL_INFO;
+static volatile bool g_panic = false;
+static void log_putc(log_buf_t *out, char ch)
 {
     if (out->pos < out->cap)
     {
@@ -82,403 +35,219 @@ static void buf_putc(log_buf_t *out, char ch)
         out->truncated = true;
     }
 }
-
-static void buf_pad(log_buf_t *out, char ch, size_t count)
+static void log_puts(log_buf_t *out, const char *str)
+{
+    const char *p = (str != NULL) ? str : "(null)";
+    while ((*p != '\0') && (!out->truncated))
+    {
+        log_putc(out, *p);
+        p++;
+    }
+}
+static void log_pad(log_buf_t *out, char ch, size_t count)
 {
     for (size_t i = 0u; (i < count) && (!out->truncated); i++)
     {
-        buf_putc(out, ch);
+        log_putc(out, ch);
     }
 }
-
-static void buf_puts_spec(log_buf_t *out, const char *str, const log_fmt_spec_t *spec)
-{
-    const char *p = (str != NULL) ? str : "(null)";
-    size_t len = 0u;
-
-    while (p[len] != '\0')
-    {
-        if ((spec != NULL) && ((spec->flags & LOG_FLAG_PREC) != 0u) &&
-            (len >= (size_t)spec->precision))
-        {
-            break;
-        }
-        len++;
-    }
-
-    if ((spec != NULL) && ((spec->flags & LOG_FLAG_LEFT) == 0u) && ((size_t)spec->width > len))
-    {
-        buf_pad(out, ' ', (size_t)spec->width - len);
-    }
-    for (size_t i = 0u; (i < len) && (!out->truncated); i++)
-    {
-        buf_putc(out, p[i]);
-    }
-    if ((spec != NULL) && ((spec->flags & LOG_FLAG_LEFT) != 0u) && ((size_t)spec->width > len))
-    {
-        buf_pad(out, ' ', (size_t)spec->width - len);
-    }
-}
-
-static void buf_puts(log_buf_t *out, const char *str)
-{
-    buf_puts_spec(out, str, NULL);
-}
-
-static void buf_put_u64(log_buf_t *out, uint64_t val, unsigned int base, bool upper,
-                        const log_fmt_spec_t *spec, char sign_ch)
+static void log_put_num(log_buf_t *out, unsigned long val, unsigned int base, bool upper,
+                        size_t width, bool zero_pad, char sign_ch)
 {
     char digits[24];
-    size_t len = 0u;
     const char *hex = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-    size_t total = 0u;
-    size_t pad_len = 0u;
-    char pad_char = ' ';
-
-    if (val == 0u)
+    size_t len = 0u;
+    for (; (len < (sizeof(digits) - 1u)) && ((val > 0ul) || (len == 0u)); len++)
     {
-        digits[len++] = '0';
+        unsigned long d = (base == 16u) ? (val & 15ul) : (val % 10ul);
+        digits[len] = (char)((d < 10ul) ? ('0' + (int)d) : hex[d]);
+        val = (base == 16u) ? (val >> 4u) : (val / 10ul);
     }
-    else if (base == 16u)
     {
-        while ((val > 0u) && (len < sizeof(digits)))
+        size_t total = len + ((sign_ch != '\0') ? 1u : 0u);
+        size_t pad = (width > total) ? (width - total) : 0u;
+        if ((sign_ch != '\0') && zero_pad)
         {
-            digits[len++] = hex[val & 0xFu];
-            val >>= 4u;
+            log_putc(out, sign_ch);
         }
-    }
-    else
-    {
-        while ((val > 0u) && (len < sizeof(digits)))
+        if (!zero_pad)
         {
-            digits[len++] = hex[val % (uint64_t)base];
-            val /= (uint64_t)base;
+            log_pad(out, ' ', pad);
+            if (sign_ch != '\0')
+            {
+                log_putc(out, sign_ch);
+            }
         }
-    }
-
-    total = len + ((sign_ch != '\0') ? 1u : 0u);
-    if ((spec != NULL) && ((size_t)spec->width > total))
-    {
-        pad_len = (size_t)spec->width - total;
-    }
-    if ((spec != NULL) && ((spec->flags & LOG_FLAG_ZERO) != 0u) &&
-        ((spec->flags & LOG_FLAG_LEFT) == 0u))
-    {
-        pad_char = '0';
-    }
-
-    if ((sign_ch != '\0') && (pad_char == '0'))
-    {
-        buf_putc(out, sign_ch);
-    }
-    if ((spec == NULL) || ((spec->flags & LOG_FLAG_LEFT) == 0u))
-    {
-        buf_pad(out, pad_char, pad_len);
-    }
-    if ((sign_ch != '\0') && (pad_char != '0'))
-    {
-        buf_putc(out, sign_ch);
+        else
+        {
+            log_pad(out, '0', pad);
+        }
     }
     while ((len > 0u) && (!out->truncated))
     {
         len--;
-        buf_putc(out, digits[len]);
-    }
-    if ((spec != NULL) && ((spec->flags & LOG_FLAG_LEFT) != 0u))
-    {
-        buf_pad(out, ' ', pad_len);
+        log_putc(out, digits[len]);
     }
 }
-
-static void buf_put_i64(log_buf_t *out, int64_t val, const log_fmt_spec_t *spec)
-{
-    uint64_t uval = 0u;
-    char sign_ch = '\0';
-
-    if (val < 0)
-    {
-        sign_ch = '-';
-        uval = (uint64_t)(-(val + 1)) + 1u;
-    }
-    else
-    {
-        uval = (uint64_t)val;
-    }
-    buf_put_u64(out, uval, 10u, false, spec, sign_ch);
-}
-
-/* Reason: 32-bit ILP32 and 64-bit LP64 require distinct va_arg types per modifier */
-/* NOLINTBEGIN(bugprone-branch-clone) */
-static int64_t pop_signed_arg(va_list *args, log_len_mod_t mod)
-{
-    switch (mod)
-    {
-    case LOG_LEN_HH:
-        return (int64_t)(signed char)va_arg(*args, int);
-    case LOG_LEN_H:
-        return (int64_t)(short)va_arg(*args, int);
-    case LOG_LEN_L:
-        return (int64_t)va_arg(*args, long);
-    case LOG_LEN_LL:
-        return (int64_t)va_arg(*args, long long);
-    case LOG_LEN_Z:
-        return (int64_t)(ptrdiff_t)va_arg(*args, size_t);
-    case LOG_LEN_T:
-        return (int64_t)va_arg(*args, ptrdiff_t);
-    case LOG_LEN_J:
-        return (int64_t)va_arg(*args, intmax_t);
-    case LOG_LEN_DEFAULT:
-    default:
-        return (int64_t)va_arg(*args, int);
-    }
-}
-
-static uint64_t pop_unsigned_arg(va_list *args, log_len_mod_t mod)
-{
-    switch (mod)
-    {
-    case LOG_LEN_HH:
-        return (uint64_t)(unsigned char)va_arg(*args, unsigned int);
-    case LOG_LEN_H:
-        return (uint64_t)(unsigned short)va_arg(*args, unsigned int);
-    case LOG_LEN_L:
-        return (uint64_t)va_arg(*args, unsigned long);
-    case LOG_LEN_LL:
-        return (uint64_t)va_arg(*args, unsigned long long);
-    case LOG_LEN_Z:
-        return (uint64_t)va_arg(*args, size_t);
-    case LOG_LEN_T:
-        return (uint64_t)(size_t)va_arg(*args, ptrdiff_t);
-    case LOG_LEN_J:
-        return (uint64_t)va_arg(*args, uintmax_t);
-    case LOG_LEN_DEFAULT:
-    default:
-        return (uint64_t)va_arg(*args, unsigned int);
-    }
-}
-/* NOLINTEND(bugprone-branch-clone) */
-
-static log_len_mod_t parse_len_mod(const char **pp)
-{
-    const char *p = *pp;
-
-    if (p[0] == 'l')
-    {
-        *pp = (p[1] == 'l') ? (p + 2) : (p + 1);
-        return (p[1] == 'l') ? LOG_LEN_LL : LOG_LEN_L;
-    }
-    if (p[0] == 'h')
-    {
-        *pp = (p[1] == 'h') ? (p + 2) : (p + 1);
-        return (p[1] == 'h') ? LOG_LEN_HH : LOG_LEN_H;
-    }
-    if ((p[0] == 'z') || (p[0] == 't') || (p[0] == 'j'))
-    {
-        char c = p[0];
-        *pp = p + 1;
-        return (c == 'z') ? LOG_LEN_Z : ((c == 't') ? LOG_LEN_T : LOG_LEN_J);
-    }
-    return LOG_LEN_DEFAULT;
-}
-
 static void log_vformat(log_buf_t *out, const char *fmt, va_list *args)
 {
     const char *p = (fmt != NULL) ? fmt : "";
-
-    while (*p != '\0')
+    while ((*p != '\0') && (!out->truncated))
     {
-        log_fmt_spec_t spec = {0u, 0u, 0u};
-        log_len_mod_t len_mod = LOG_LEN_DEFAULT;
-
+        bool zero_pad = false;
+        bool is_long = false;
+        size_t width = 0u;
+        long sval = 0L;
+        unsigned long uval = 0ul;
         if (*p != '%')
         {
-            buf_putc(out, *p);
+            log_putc(out, *p);
             p++;
             continue;
         }
         p++;
-        while ((*p == '-') || (*p == '0'))
+        if (*p == '%')
         {
-            spec.flags |= (*p == '-') ? LOG_FLAG_LEFT : LOG_FLAG_ZERO;
+            log_putc(out, '%');
+            p++;
+            continue;
+        }
+        if (*p == '0')
+        {
+            zero_pad = true;
             p++;
         }
         while ((*p >= '0') && (*p <= '9'))
         {
-            uint32_t next_w = ((uint32_t)spec.width * 10u) + (uint32_t)(*p - '0');
-            spec.width = (next_w > (uint32_t)UINT16_MAX) ? UINT16_MAX : (uint16_t)next_w;
+            width = (width * 10u) + (size_t)(*p - '0');
+            width = (width > 255u) ? 255u : width;
             p++;
         }
-        if (*p == '.')
+        if (*p == 'l')
         {
-            spec.flags |= LOG_FLAG_PREC;
+            is_long = true;
             p++;
-            while ((*p >= '0') && (*p <= '9'))
-            {
-                uint32_t next_p = ((uint32_t)spec.precision * 10u) + (uint32_t)(*p - '0');
-                spec.precision = (next_p > (uint32_t)UINT16_MAX) ? UINT16_MAX : (uint16_t)next_p;
-                p++;
-            }
         }
-        len_mod = parse_len_mod(&p);
-
+        if (is_long && ((*p == 's') || (*p == 'c')))
+        {
+            log_putc(out, '%');
+            log_putc(out, 'l');
+            log_putc(out, *p);
+            return;
+        }
         switch (*p)
         {
-        case '\0':
-            return;
-        case '%':
-            buf_putc(out, '%');
-            break;
-        case 'c':
-            buf_putc(out, (char)va_arg(*args, int));
-            break;
-        case 's':
-            buf_puts_spec(out, va_arg(*args, const char *), &spec);
-            break;
         case 'd':
         case 'i':
-            buf_put_i64(out, pop_signed_arg(args, len_mod), &spec);
+            sval = is_long ? va_arg(*args, long) : (long)va_arg(*args, int);
+            uval = (sval < 0L) ? (0ul - (unsigned long)sval) : (unsigned long)sval;
+            log_put_num(out, uval, 10u, false, width, zero_pad, (sval < 0L) ? '-' : '\0');
             break;
         case 'u':
-            buf_put_u64(out, pop_unsigned_arg(args, len_mod), 10u, false, &spec, '\0');
-            break;
         case 'x':
         case 'X':
-            buf_put_u64(out, pop_unsigned_arg(args, len_mod), 16u, (*p == 'X'), &spec, '\0');
+            uval =
+                is_long ? va_arg(*args, unsigned long) : (unsigned long)va_arg(*args, unsigned int);
+            log_put_num(out, uval, (*p == 'u') ? 10u : 16u, (*p == 'X'), width, zero_pad, '\0');
+            break;
+        case 's':
+            log_puts(out, va_arg(*args, const char *));
+            break;
+        case 'c':
+            log_putc(out, (char)va_arg(*args, int));
             break;
         case 'p':
-        {
-            log_fmt_spec_t ptr_spec = {(uint16_t)(sizeof(uintptr_t) * 2u), 0u, LOG_FLAG_ZERO};
-            buf_puts(out, "0x");
-            buf_put_u64(out, (uint64_t)(uintptr_t)va_arg(*args, void *), 16u, false, &ptr_spec,
-                        '\0');
+            log_puts(out, "0x");
+            log_put_num(out, (unsigned long)(uintptr_t)va_arg(*args, void *), 16u, false,
+                        sizeof(void *) * 2u, true, '\0');
             break;
-        }
+        case '\0':
+            return;
         default:
-            buf_putc(out, '%');
-            buf_putc(out, *p);
+            log_putc(out, '%');
+            log_putc(out, *p);
             return;
         }
         p++;
     }
 }
-
-void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx, keel_log_tick_fn_t tick_fn)
+void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx)
 {
-    atomic_store_explicit(&g_panic_mode, 0u, memory_order_release);
-    atomic_store_explicit(&g_panic_write_fn, NULL, memory_order_relaxed);
-    atomic_store_explicit(&g_panic_write_ctx, NULL, memory_order_relaxed);
-    atomic_store_explicit(&g_write_ctx, ctx, memory_order_relaxed);
-    atomic_store_explicit(&g_tick_fn, tick_fn, memory_order_relaxed);
-    atomic_store_explicit(&g_write_fn, write_fn, memory_order_release);
+    g_write_ctx = ctx;
+    g_write_fn = write_fn;
+    g_panic = false;
 }
-
 void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn, void *ctx)
 {
-    atomic_store_explicit(&g_lock_fn, NULL, memory_order_release);
-    atomic_store_explicit(&g_unlock_fn, unlock_fn, memory_order_relaxed);
-    atomic_store_explicit(&g_lock_ctx, ctx, memory_order_relaxed);
-    atomic_store_explicit(&g_lock_fn, lock_fn, memory_order_release);
+    g_unlock_fn = unlock_fn;
+    g_lock_ctx = ctx;
+    g_lock_fn = lock_fn;
 }
-
-void keel_log_enter_panic_mode(keel_log_write_fn_t emergency_sink, const void *ctx)
+void keel_log_enter_panic_mode(keel_log_write_fn_t sink, const void *ctx)
 {
-    atomic_store_explicit(&g_panic_write_ctx, ctx, memory_order_relaxed);
-    atomic_store_explicit(&g_panic_write_fn, emergency_sink, memory_order_relaxed);
-    if (atomic_load_explicit(&g_log_level, memory_order_relaxed) < (int)KEEL_LOG_LEVEL_ERROR)
+    if (sink != NULL)
     {
-        atomic_store_explicit(&g_log_level, (int)KEEL_LOG_LEVEL_ERROR, memory_order_relaxed);
+        g_write_ctx = ctx;
+        g_write_fn = sink;
     }
-    atomic_store_explicit(&g_panic_mode, 1u, memory_order_release);
+    if (g_level < KEEL_LOG_LEVEL_ERROR)
+    {
+        g_level = KEEL_LOG_LEVEL_ERROR;
+    }
+    g_panic = true;
 }
-
 void keel_log_set_level(keel_log_level_t level)
 {
-    atomic_store_explicit(&g_log_level, (int)level, memory_order_release);
+    g_level = level;
 }
-
 keel_log_level_t keel_log_get_level(void)
 {
-    return (keel_log_level_t)atomic_load_explicit(&g_log_level, memory_order_acquire);
+    return g_level;
 }
-
 void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, ...)
 {
     char buf[KEEL_LOG_LINE_BUF_SIZE];
-    log_buf_t out = {
-        .buf = buf,
-        .cap = KEEL_LOG_LINE_BUF_SIZE - 2u,
-        .pos = 0u,
-        .truncated = false,
-    };
-    log_fmt_spec_t tick_spec = {6u, 0u, 0u};
-    uint32_t tick = 0u;
+    log_buf_t out = {.buf = buf, .cap = KEEL_LOG_LINE_BUF_SIZE - 2u, .pos = 0u, .truncated = false};
     va_list args;
-    bool in_panic = (atomic_load_explicit(&g_panic_mode, memory_order_acquire) != 0u);
-    keel_log_write_fn_t write_fn = atomic_load_explicit(&g_write_fn, memory_order_acquire);
-    const void *write_ctx = atomic_load_explicit(&g_write_ctx, memory_order_relaxed);
-    keel_log_tick_fn_t tick_fn = atomic_load_explicit(&g_tick_fn, memory_order_relaxed);
-    keel_log_lock_fn_t lock_fn = NULL;
-    keel_log_unlock_fn_t unlock_fn = NULL;
-    void *lock_ctx = NULL;
-    int cur_level = atomic_load_explicit(&g_log_level, memory_order_acquire);
-
-    if (in_panic)
-    {
-        keel_log_write_fn_t panic_fn =
-            atomic_load_explicit(&g_panic_write_fn, memory_order_relaxed);
-        if (panic_fn != NULL)
-        {
-            write_fn = panic_fn;
-            write_ctx = atomic_load_explicit(&g_panic_write_ctx, memory_order_relaxed);
-        }
-    }
-    else
-    {
-        lock_fn = atomic_load_explicit(&g_lock_fn, memory_order_acquire);
-        unlock_fn = atomic_load_explicit(&g_unlock_fn, memory_order_relaxed);
-        lock_ctx = atomic_load_explicit(&g_lock_ctx, memory_order_relaxed);
-    }
-
-    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || ((int)level > cur_level))
+    keel_log_write_fn_t write_fn = g_write_fn;
+    const void *write_ctx = g_write_ctx;
+    keel_log_lock_fn_t lock_fn = g_panic ? NULL : g_lock_fn;
+    char level_ch = '?';
+    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || ((int)level > (int)g_level))
     {
         return;
     }
-
-    if (tick_fn != NULL)
+    if ((level >= KEEL_LOG_LEVEL_ERROR) && (level <= KEEL_LOG_LEVEL_DEBUG))
     {
-        tick = tick_fn();
+        level_ch = "?EWID"[(int)level + 1];
     }
-
-    buf_putc(&out, '[');
-    buf_put_u64(&out, (uint64_t)tick, 10u, false, &tick_spec, '\0');
-    buf_puts(&out, "][");
-    buf_putc(&out, level_char(level));
-    buf_puts(&out, "][");
-    buf_puts(&out, (tag != NULL) ? tag : "-");
-    buf_puts(&out, "] ");
-
+    log_putc(&out, '[');
+    log_put_num(&out, (unsigned long)keel_tick_ms(), 10u, false, 6u, true, '\0');
+    log_puts(&out, "][");
+    log_putc(&out, level_ch);
+    log_puts(&out, "][");
+    log_puts(&out, (tag != NULL) ? tag : "-");
+    log_puts(&out, "] ");
     va_start(args, fmt);
     log_vformat(&out, fmt, &args);
     va_end(args);
-
     if (out.truncated && (out.cap > 0u))
     {
         out.buf[out.cap - 1u] = '~';
     }
-
-    buf[out.pos++] = '\r';
-    buf[out.pos++] = '\n';
-
+    buf[out.pos] = '\r';
+    buf[out.pos + 1u] = '\n';
+    out.pos += 2u;
     if (lock_fn != NULL)
     {
-        if (!lock_fn(lock_ctx))
+        if (!lock_fn(g_lock_ctx))
         {
             return;
         }
         write_fn(buf, out.pos, write_ctx);
-        if (unlock_fn != NULL)
+        if (g_unlock_fn != NULL)
         {
-            unlock_fn(lock_ctx);
+            g_unlock_fn(g_lock_ctx);
         }
     }
     else

@@ -13,12 +13,18 @@ if(NOT TARGET keel_newlib_noheap)
             project_warnings
     )
 
+    # Wrap both direct libc heap calls and newlib reentrant (_r) variants: any heap use is a
+    # link error because no __wrap_* implementation is provided.
     if(KEEL_LINK_REJECT_HEAP)
         target_link_options(keel_newlib_noheap INTERFACE
             -Wl,--wrap=malloc
             -Wl,--wrap=calloc
             -Wl,--wrap=realloc
             -Wl,--wrap=free
+            -Wl,--wrap=_malloc_r
+            -Wl,--wrap=_calloc_r
+            -Wl,--wrap=_realloc_r
+            -Wl,--wrap=_free_r
         )
     endif()
 endif()

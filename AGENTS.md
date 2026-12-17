@@ -1,37 +1,44 @@
-# AGENTS.md — AI & Contributor Baseline
+# AGENTS.md — Engineering Constitution & Anti-Bloat Charter
 
-## 0. Project Charter & Convergence Discipline (核心定位与收敛铁律)
+## 0. Project Charter & Guiding Philosophy (核心定位与收敛铁律)
 
-`keel` is strictly a **disciplined software engineering management system** for embedded projects. It provides **only two things**:
-1. A **minimal, generic code-organization skeleton** (layered DAG, build/target isolation, hardware/OS boundaries).
-2. A **standardized build, debug, and automated verification toolchain** (`CMake`, presets, formatting, `clang-tidy`, DAG boundary checks, host tests).
+`keel` is strictly an **embedded firmware code-organization skeleton and build-verification toolchain** for 32-bit ISO C17 projects. It provides **only**:
+1. **Layered Code Organization & Target Isolation**: Unidirectional `#include` DAG, passive `drivers/`, Two-Zone OS boundary, and target-owned `int main(void)`.
+2. **Compiler, Linker & Gate Physics**: Target-scoped CMake, C-preprocessed native linker scripts, link-time zero-heap enforcement, crash blackbox persistence, and fast automated quality gates.
 
-**Guiding Philosophy — Restrained, Practical, Disciplined (核心思想：克制、务实、规范)**:
-- **Restrained (克制)**: Use the smallest necessary mechanism; rely on compiler, linker, and CMake physics over speculative abstractions or framework bloat.
-- **Practical (务实)**: Solve real embedded failure modes only; prefer compile-time static guarantees over runtime complexity.
-- **Disciplined (规范)**: Enforce architectural boundaries and quality through machine-verifiable gates rather than prose alone.
+**Guiding Philosophy — Restrained, Practical, Disciplined (克制、务实、规范)**:
+- **Restrained (克制)**: Keep the entire core small enough for one firmware engineer to read end-to-end in 30 minutes. Rely on C compiler, GNU `ld`, and CMake target-visibility physics over custom frameworks or DSLs.
+- **Practical (务实)**: Solve real production MCU failure modes only (silent heap-stack collision, lost WFI wakeups, lost HardFault context, SDK lock-in); prefer compile/link-time static failures over runtime glue.
+- **Disciplined (规范)**: Enforce every boundary and complexity ceiling via deterministic machine gates (`tools/check.py`).
 
-Everything outside these two responsibilities is **out of scope**:
-- **No Specialized Design**: Keep primitives minimal; never expand them into general-purpose frameworks, add speculative hooks/policies, support uncompiled ISAs/features, or bypass safety/ABI wrappers for premature micro-optimizations.
-- **Reproducible Defects Only**: Change code only to fix a reproducible compile/link error, UB, overflow, race/deadlock, broken runtime contract, or verification-gate violation. Concluding *"No blocking defects; keep current code as-is"* is valid and preferred.
-- **Deletion & Consolidation First**: Prefer deleting dead code and deduplicating logic over adding abstractions. Never hide reverted/obsolete behavior behind default-off `#if` switches or unused shims.
-- **Explicit Anti-Goals**: No global `hal/` layer; no lint-exempt `generated/` backdoors inside `bsp/`; no emulated/QEMU reference boards; no generic OTA/image-packing scripts; no ceremonial governance doc sprawl.
+## 1. Hard Complexity & LOC Budgets (量化心智与体积红线)
 
-## 1. Core Invariants
+Infrastructure bloat is treated as a build failure. `tools/check.py arch` enforces hard ceilings:
+- `core/*.[ch]` <= **900 LOC** total
+- `CMakeLists.txt` <= **280 LOC** and `cmake/*.cmake` <= **300 LOC** total
+- `tools/check.py` <= **600 LOC**
+- Total non-`third_party/`, non-`demo_*` infrastructure + core tests <= **4,000 LOC**
 
-1. **Explicit `keel_*` vs `demo_*` vs Product Boundaries**:
-   - All `keel` core infrastructure APIs, macros, and base BSP/OSAL porting contracts use the `keel_*` / `KEEL_*` prefix (`core/*`, `bsp/keel_bsp.h`, `bsp/keel_boot.h`, `core/keel_osal_port.h`).
-   - All reference exemplars (`targets/demo_*`, `drivers/demo_*`, `middleware/demo_*`, `bsp/demo_*.h`, `bsp/boards/demo_*`, `bsp/mcu/demo_*`, `tests/test_demo_*`) carry the `demo_` prefix, remain permanent CI references, and are strictly isolated via the multi-target build system. Non-`demo_*` code must **never** include any `demo_*` header (enforced by `tools/check.py arch`), and `keel` infrastructure must never adapt to demo-only concepts.
-2. **Architecture & Boundaries**: Follow [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep `third_party/` strictly read-only; keep `core/`, `drivers/`, and portable `middleware/` free of vendor SDK, RTOS, or board/MCU headers; keep `drivers/` passive (`*_ops_t`). Enforce horizontal & vertical isolation across `targets/<name>/` via `target.cmake`.
-3. **Coding Standard**: Follow ISO **C17** (`CMAKE_C_EXTENSIONS OFF`) and **BARR-C:2018** in [docs/CODING_STYLE.md](docs/CODING_STYLE.md).
-4. **BSP / MCU Changes**: Before modifying or adding anything under `bsp/`, read [bsp/AGENTS.md](bsp/AGENTS.md).
-5. **Runtime, RTOS & Multi-Firmware Contracts**:
-   - **Static Allocation Only**: Zero dynamic heap (`xTaskCreateStatic` / `xQueueCreateStatic`); serialize RTOS logging via `keel_log_set_lock()`; use `keel_log_enter_panic_mode()` + `keel_bsp_emergency_write()` on fatal paths.
-   - **Host Testability**: Keep `keel_target_run(max_cycles)` (`core/entry.h`) runnable on `host_sim` (scope POSIX host exit with `#ifdef KEEL_FREERTOS_PORT_POSIX` using `vTaskEndScheduler()` + `vTaskDelete(NULL)`).
-   - **Append-Only Boot ABI**: Keep Boot baremetal-only; never alter existing field offsets in `core/boot_handoff.h` or `core/fw_info.h` (query via `struct_size` / `KEEL_*_HAS_FIELD()`, derive `boot_caps` from compile-time `BOOT_FEAT_*`, keep ABI golden-byte host tests green). Address physical executable slots by unique `SLOT_ID` while allowing `FW_ID` to repeat for homogenous A/B OTA.
-6. **Code First**: Read existing code in the relevant layer (`core/`, `drivers/`, `middleware/`, `targets/`, `bsp/`, `tests/`) before introducing new files or patterns.
+**One-In-One-Out Rule**: Never raise budget ceilings to accommodate growth. Delete dead code or consolidate redundant logic before adding new infrastructure lines.
 
-## 2. Mandatory Verification
+## 2. Explicit Anti-Goals (刚性负面清单)
 
-- **Pre-completion gate**: `python3 tools/check.py ci` (format + DAG & `demo_*` isolation boundaries + parallel `clang-tidy` + `-DENABLE_WERROR=ON` build & host/ctest matrix from `CMakePresets.json`).
-- **Fast inner loop**: `python3 tools/check.py arch` (<100 ms) or `python3 tools/check.py lint --preset <name>`.
+1. **No Global `hal/` Layer**: Reusable `drivers/` stay passive via injected `*_ops_t` callbacks; `bsp/` talks directly to vendor SDKs.
+2. **No RTOS Wrapper OSAL**: Never wrap tasks, queues, mutexes, semaphores, timers, or events (`no osal_mutex_t / osal_sem_t`). Portable Zone A stays lock-free or uses synchronous `*_ops_t` / optional `lock_fn` callbacks; Zone B calls native RTOS APIs directly.
+3. **No Built-In Bootloader/OTA Protocol**: `keel` supports multi-target builds (`boot` + `app`) and shared memory-map headers only. Image headers, full-image CRC/signing, and boot handoff protocols belong to the product or MCUboot—never `core/` or `bsp/keel_*.h`.
+4. **No Hijacking `main(void)` or Polluting MCU Code for Host Tests**: `targets/<name>/main.c` owns `int main(void)`. Host presets build libraries and `tests/` executables only—never inject POSIX exit hooks into production tasks, build virtual silicon simulators, or leak ISA-specific rules (e.g., ARM Thumb bits) into `core/`.
+5. **No Custom Python Binary/Disassembly/CMake Parsers or Fake Mocks**: Enforce section layout via `.ld` `ASSERT`, stack frames via `-Werror=stack-usage=`, and zero-heap via `-Wl,--wrap`. Never parse `objdump`/`readelf`/`.cmake` with regexes or embed fake C headers inside `tools/check.py`.
+6. **No Uncompiled `#if` Branches or Codegen Backdoors**: Every `#if` hardware/compiler path must be compiled by a real preset in CI. Code for hardware without a preset (e.g., ARMv7-M CFSR, D-Cache/MPU) is deleted, and returns only together with a real board preset. Never dump vendor GUI `generated/` trees into `bsp/`.
+
+## 3. Governance & Change Admission (阻断审计棘轮)
+
+- **Immutable Charter**: AI agents must **never** modify `AGENTS.md` or `bsp/AGENTS.md` unless explicitly instructed by the user, and must never enshrine module-level struct/macro details as constitutional invariants.
+- **Reproducible Defects & Tightened Contracts Only**: Modify infrastructure only to fix a reproducible compile/link error, UB, race/deadlock, arithmetic/buffer bug, or hardware fault. When a theoretical edge case arises (e.g., calling blocking RTOS APIs pre-scheduler), **tighten the contract or assert** instead of writing multi-mode compatibility glue. Concluding *"No blocking defects; keep current code as-is"* is preferred.
+- **Disposable `demo_*` References**: `demo_*` targets/boards exist solely to exercise CI cross-builds upstream; downstream products must be able to delete all `demo_*` paths (`git rm -r`) with zero infrastructure edits.
+
+## 4. Authoritative References & Verification
+
+- Architecture, concurrency & memory layout: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- BSP, MCU, RTOS & `.ld.S` porting rules: [bsp/AGENTS.md](bsp/AGENTS.md)
+- ISO C17 & BARR-C:2018 coding rules: [docs/CODING_STYLE.md](docs/CODING_STYLE.md)
+- **Mandatory pre-completion gate**: `python3 tools/check.py ci` (fast inner loop: `python3 tools/check.py arch` or `python3 tools/check.py lint --preset <name>`).

@@ -2,7 +2,6 @@
 #define BSP_MCU_COMMON_CORTEX_M_H
 
 #include <stdint.h>
-#include "bsp/keel_bsp.h"
 #include "core/err.h"
 #include "core/types.h"
 
@@ -11,31 +10,21 @@ extern "C"
 {
 #endif
 
-/**
- * @brief Initialize the 1 kHz SysTick monotonic timebase backing keel_osal_port_tick_ms().
- */
+/** @brief Start the 1 kHz baremetal SysTick timebase backing keel_tick_ms(). */
 KEEL_NODISCARD keel_err_t cortex_m_systick_init(void);
 
 /**
- * @brief Stop SysTick and clear any pending SysTick interrupt before Boot -> App jump.
- */
-void cortex_m_systick_deinit(void);
-
-/**
- * @brief Audited Boot -> App Cortex-M launch trampoline.
+ * @brief Validate the target vector table and atomically launch the image.
  *
- * Masks IRQs, stops SysTick, clears NVIC ICER/ICPR (and MPU/Cache on CM3+), updates
- * SCB->VTOR, resets CONTROL to privileged MSP, and atomically switches MSP + branches.
+ * Masks IRQs, stops SysTick, clears NVIC state on ARMv6-M, relocates VTOR, resets
+ * CONTROL to privileged MSP, restores reset PRIMASK state, then switches MSP and branches
+ * without returning. Requires VTOR-capable Cortex-M (AT32L021 implements VTOR).
  */
 KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr);
 
 void SysTick_Handler(void);
 void NMI_Handler(void);
 void HardFault_Handler(void);
-#ifndef KEEL_USE_FREERTOS
-void SVC_Handler(void);
-void PendSV_Handler(void);
-#endif
 
 #ifdef __cplusplus
 }

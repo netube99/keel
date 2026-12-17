@@ -1,59 +1,34 @@
 include(CheckLanguage)
-
-# Pure keel core infrastructure unit tests (zero demo_* or product dependencies)
-add_executable(keel_core_tests
-    test_keel_core.c
-)
-
+add_executable(keel_core_tests test_core.c host_port.c)
 target_link_libraries(keel_core_tests
-    PRIVATE
-        project_warnings
-        keel_arch_flags
-        keel_mcu
-        ${BOARD_RTOS_LIBS}
-        keel_core
-)
-
+    PRIVATE project_warnings keel_host_flags keel_core keel_drivers keel_middleware)
 add_test(NAME keel_core_tests COMMAND keel_core_tests)
-
-# Real POSIX pthread concurrency stress tests (ringbuf SIZE_MAX wrap + log atomics under TSan)
+if(KEEL_HOST_FREERTOS)
+    set(KEEL_FREERTOS_PORT "POSIX")
+    include("${CMAKE_SOURCE_DIR}/bsp/rtos/freertos/freertos.cmake")
+    get_target_property(_mw_type keel_middleware TYPE)
+    if(NOT _mw_type STREQUAL "INTERFACE_LIBRARY")
+        target_link_libraries(keel_middleware PRIVATE freertos_kernel)
+    endif()
+    target_link_libraries(keel_core_tests PRIVATE keel_rtos)
+    add_executable(keel_rtos_posix_tests test_rtos_posix.c host_port.c)
+    target_link_libraries(keel_rtos_posix_tests
+        PRIVATE project_warnings keel_host_flags keel_core keel_drivers keel_middleware keel_rtos)
+    add_test(NAME keel_rtos_posix_tests COMMAND keel_rtos_posix_tests)
+endif()
 if(UNIX)
-    add_executable(keel_tsan_tests
-        test_keel_tsan.c
-    )
+    add_executable(keel_tsan_tests test_tsan.c host_port.c)
     target_link_libraries(keel_tsan_tests
-        PRIVATE
-            project_warnings
-            keel_arch_flags
-            keel_core
-            pthread
-    )
+        PRIVATE project_warnings keel_host_flags keel_core keel_drivers keel_middleware pthread)
     add_test(NAME keel_tsan_tests COMMAND keel_tsan_tests)
 endif()
-
-# Target-specific host contract / lifecycle / module tests (optional per target)
-if(EXISTS "${KEEL_TARGET_DIR}/tests.cmake")
-    include("${KEEL_TARGET_DIR}/tests.cmake")
-endif()
-
 check_language(CXX)
 if(CMAKE_CXX_COMPILER)
     enable_language(CXX)
-    add_executable(keel_cpp_compat_test
-        test_cpp_compat.cpp
-    )
+    add_executable(keel_cpp_compat_test test_cpp_compat.cpp host_port.c)
     set_target_properties(keel_cpp_compat_test PROPERTIES
-        CXX_STANDARD 17
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF
-    )
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_link_libraries(keel_cpp_compat_test
-        PRIVATE
-            project_warnings
-            keel_arch_flags
-            keel_mcu
-            ${BOARD_RTOS_LIBS}
-            keel_core
-    )
+        PRIVATE project_warnings keel_host_flags keel_core keel_drivers keel_middleware)
     add_test(NAME cpp17_header_compat COMMAND keel_cpp_compat_test)
 endif()

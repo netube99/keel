@@ -3,21 +3,16 @@
 #endif
 
 #include KEEL_CMSIS_HEADER
+#include "bsp/keel_bsp.h"
+#include "core/assert.h"
+#include "core/port.h"
 #include "cortex_m.h"
-#include "core/keel_osal_port.h"
 
 static volatile uint32_t g_tick_ms = 0u;
-
-#ifdef KEEL_USE_FREERTOS
-extern void keel_osal_freertos_systick_hook(void);
-#endif
 
 void SysTick_Handler(void)
 {
     g_tick_ms++;
-#ifdef KEEL_USE_FREERTOS
-    keel_osal_freertos_systick_hook();
-#endif
 }
 
 keel_err_t cortex_m_systick_init(void)
@@ -32,48 +27,18 @@ keel_err_t cortex_m_systick_init(void)
     return KEEL_OK;
 }
 
-void cortex_m_systick_deinit(void)
-{
-    SysTick->CTRL = 0u;
-    SysTick->LOAD = 0u;
-    SysTick->VAL = 0u;
-    SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
-}
-
-uint32_t keel_osal_port_tick_ms(void)
+uint32_t keel_tick_ms(void)
 {
     return g_tick_ms;
 }
 
-void keel_osal_port_delay_ms(uint32_t ms)
+void keel_delay_ms(uint32_t ms)
 {
-    uint32_t start = g_tick_ms;
-    uint32_t target = (ms < UINT32_MAX) ? (ms + 1u) : UINT32_MAX;
+    uint32_t start_ms = g_tick_ms;
 
-    if (ms == 0u)
-    {
-        return;
-    }
-
-    if (__get_PRIMASK() != 0u)
-    {
-        /* With IRQs masked, poll SysTick hardware COUNTFLAG (1 ms/edge) if timer is active */
-        if ((SysTick->CTRL & SysTick_CTRL_ENABLE_Msk) == 0u)
-        {
-            return;
-        }
-        (void)SysTick->CTRL;
-        for (uint32_t elapsed = 0u; elapsed < ms; elapsed++)
-        {
-            while ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) == 0u)
-            {
-            }
-        }
-        return;
-    }
-
-    /* Wait until (ms + 1) tick edges elapse so delay is at least ms */
-    while ((uint32_t)(g_tick_ms - start) < target)
+    /* WFI cannot wake while PRIMASK is set; fail fast instead of deadlocking forever. */
+    KEEL_ASSERT(__get_PRIMASK() == 0u);
+    while (!keel_tick_elapsed(start_ms, ms))
     {
         __WFI();
     }

@@ -1,45 +1,34 @@
-# bsp/AGENTS.md — MCU, Board & RTOS Porting Contract
+# bsp/AGENTS.md — MCU, Board, RTOS & Linker Porting Contract
 
-Read this before adding or modifying anything under `bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`, or linker scripts.
+Read this before adding or modifying files under `bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`, or linker scripts.
 
-## 1. Contract Ownership (`bsp/*.h`)
+## 1. Contract Headers (`bsp/*.h`)
 
-- `bsp/keel_bsp.h` & `bsp/keel_boot.h`: **keel infrastructure contracts** — pure atomic hardware/lifecycle primitives depending strictly on `core/` (never `drivers/` or `demo_*`).
-- `bsp/bsp_<domain>.h`: **product custom hardware contracts** (e.g., motor, CAN, sensors) — free of vendor SDK headers; may reference non-demo `drivers/`.
-- `bsp/demo_<domain>.h`: **demo-only reference contracts** — isolated to `targets/demo_*` and opt-in `bsp_demo_*.c` board modules; product boards never need to implement them.
+- `core/port.h` & `core/assert.h` (declared in `core/`, **implemented by `bsp/`** as link-time contracts so `core/` and `drivers/` never include `bsp/`): the 5 IRQ/tick primitives (`keel_irq_save`, `keel_irq_restore`, `keel_wfi_from_irq_disabled`, `keel_tick_ms`, `keel_delay_ms`) and `keel_assert_fail()`. A missing implementation is a link error—no weak defaults, no runtime registration.
+- `bsp/keel_bsp.h`: **Core hardware contract for targets** — clock init, watchdog, reset cause (including `KEEL_RESET_BOR`), blocking diagnostic & ISR-free emergency write, `.ram_fault` crash blackbox (`peek_fault` / `last_fault` / weak `fault_emergency_hook`), and `fatal`. Depends strictly on `core/` (never `drivers/`, vendor SDKs, or `demo_*`).
+- `bsp/bsp_<domain>.h`: **Product board hardware contracts** (e.g., PWM drive, CAN, SPI bus, indicator GPIOs) — free of vendor SDK headers; may reference `core/` and `drivers/`. Simple board GPIOs belong directly in `bsp` functions rather than ceremonial `drivers/*_ops_t` wrappers.
 
-## 2. MCU Port (`bsp/mcu/<mcu>/`)
+## 2. MCU Port & Common Kits (`bsp/mcu/`)
 
-- **Strict Target-Scoped Isolation**: Never call global `add_compile_definitions()` or `add_compile_options()`.
-  - Define `keel_arch_flags INTERFACE` with pure CPU ISA/ABI/section flags, link flags (`--gc-sections`, `--fatal-warnings`, `--print-memory-usage`, `--build-id=sha1`), and `keel_repro_flags`.
-  - Wrap read-only `third_party/<sdk>` in a `STATIC` library with `SYSTEM PUBLIC` includes, `PRIVATE -w`, and `KEEL_MCU_PART` scoped `PUBLIC` only to the SDK target. Expose only `${BOARD_DIR}/cfg/sdk` (never `${BOARD_DIR}`) for vendor config headers.
-  - Define `keel_mcu` as an `OBJECT` library (so startup/ISR symbols bind cleanly) linking `PUBLIC <sdk> keel_core` and `PRIVATE keel_arch_flags project_warnings`.
-- **Chip vs Board Responsibility**: Keep chip-intrinsic drivers in `bsp/mcu/<mcu>/` (reset cause register decoding, watchdog peripheral driver, parameterized clock tree init accepting board crystal/PLL settings, UART, and non-standalone backup-domain `keel_boot_token_*`). Never hardcode board crystal frequencies or pinouts inside `bsp/mcu/`.
-- **No Vendor Codegen Backdoors**: Generate vendor GUI projects only under untracked `tmp/`; distill minimal verified init sequences into BARR-C:2018-compliant `bsp/` code.
-- **Opt-In Common Kits (`bsp/mcu/common/`)**: Flat, prefix-grouped opt-in kits (`<kit>*`); none are mandatory for non-matching ISAs or toolchains.
-  - **Cortex-M**: Call `keel_mcu_add_cortex_m(CMSIS_HEADER "<device>.h")` in `mcu.cmake` (provides OSAL IRQ/WFI, 1 ms SysTick, fixed-RAM fault persistence, and non-standalone jump trampoline). Implement `keel_bsp_cpu_clock_hz()` and initialize SysTick. If read-only `SystemInit()` clobbers `SCB->VTOR`, wrap it via `-Wl,--wrap=SystemInit` in `keel_mcu`.
-  - **Other 32-bit C17 ISAs**: Implement the `core/keel_osal_port.h` hooks, timebase, and fault persistence inside `bsp/mcu/<mcu>/` (promote to `bsp/mcu/common/` only when >=2 MCU families share it).
-  - **Zero-Heap Newlib**: Link `keel_newlib_noheap` on newlib toolchains (`KEEL_LINK_REJECT_HEAP=ON` rejects direct `malloc`/`calloc`/`realloc`/`free` at link time; `_sbrk()` calls `keel_bsp_fatal(KEEL_ERR_NO_MEM)`).
-- **Hardware Robustness**: Clock init falls back to internal oscillator on crystal timeout; all register waits have bounded timeouts; `keel_bsp_emergency_write()` is tick-ISR-free; Standby-persistent `keel_boot_token_*` maps to battery-backed registers (`token` + `~token`) and compiles only in non-standalone builds.
+- **Target-Scoped CMake Only**: Never call global `add_compile_definitions()` or `add_compile_options()`.
+  - Export `keel_arch_flags` (`INTERFACE`) with CPU ISA/ABI flags, `--gc-sections`, `--fatal-warnings`, `--print-memory-usage`, `--build-id=sha1`, and `keel_repro_flags`.
+  - Wrap read-only `third_party/<sdk>` in a `STATIC` library with `SYSTEM PUBLIC` includes, `PRIVATE -w`, and `${BOARD_DIR}/cfg/sdk` (never `${BOARD_DIR}` root).
+  - Build `keel_mcu` as an `OBJECT` library so startup vectors and strong ISR overrides bind reliably without `--whole-archive` pitfalls.
+- **Chip vs Board Split**: Keep chip-intrinsic logic in `bsp/mcu/<mcu>/` (parameterized clock init with internal-oscillator fallback on crystal timeout, reset-register decoding, watchdog, peripheral helpers). Never hardcode board pinouts or crystal frequencies in `bsp/mcu/`.
+- **Opt-In Common Kits (`bsp/mcu/common/`)**: Include only kits compiled by active presets—e.g., Cortex-M fault blackbox (`cortex_m_fault.c`), atomic VTOR/MSP jump primitive (`cortex_m_jump.c`), baremetal SysTick/WFI (`cortex_m_osal.c`), and `newlib_noheap` (`-Wl,--wrap` on both `malloc/calloc/realloc/free` and `_malloc_r/_calloc_r/_realloc_r/_free_r`, plus `_sbrk` fatal trap).
 
-## 3. Board Port (`bsp/boards/<board>/`)
+## 3. Board Port, `.ld.S` Preprocessing & Linker Invariants (`bsp/boards/`)
 
-- Use the shared board and memory-map helpers under `cmake/` (`keel_board_setup_rev`, `keel_memory_map_resolve`, `keel_board_setup_rtos`, `keel_board_setup_diag`, `keel_board_compose_sources`).
-- Declare physical Flash/RAM bounds, retained regions, and `EXEC` slots (`SLOT_ID` unique per physical slot; `FW_ID` may repeat for homogenous A/B OTA) in `memory_map.cmake`; keep generated `keel_memory_map.h` (`KEEL_MEM_LOOKUP_EXEC_SLOT`) `PRIVATE` to `keel_board`.
-- Compose `keel_board` (`OBJECT` library) from minimal `board_core.c` (board crystal config, `keel_bsp_clock_init`, optional `keel_boot_pre_jump_hook`/`keel_boot_pre_reboot_hook`, zero App peripheral ISRs) plus only the modules in `KEEL_BOARD_MODULES`.
-- On Cortex-M boards, call `keel_board_add_cortex_m_boot()` on `keel_board` — it automatically compiles shared `cortex_m_boot.c` only in non-standalone builds, while standalone builds link weak `keel_boot_*` defaults with zero overhead or backup-register side effects.
-- Never call `add_executable()` in `board.cmake`. Export `keel_board`, `BOARD_MAIN_SRC` (calling `core/entry.h`), and `keel_board_configure_executable(<target>)`. Place third-party configs strictly under isolated `cfg/<component>/` subdirectories.
-- Keep `bsp/*.h` hardware-free and mirror any `keel_bsp.h` / `keel_boot.h` contract additions in `bsp/boards/host_sim/`. Non-standalone flash targets must default to sector erase so flashing an app never erases the bootloader.
+- **Single Source of Truth (`board_memmap.h` + `board.ld.S`)**:
+  - Define physical memory bounds and optional firmware slots in `board_memmap.h` using `KEEL_ADDR(x)` (`x` when `#ifdef __LINKER__`, `(x##U)` in C so GNU `ld` never chokes on `U` suffixes).
+  - Guard C17 `_Static_assert` alignment, VTOR, and non-overlap checks under `#ifndef __LINKER__`.
+  - Preprocess `board.ld.S` via `${CMAKE_C_COMPILER} -E -P -x c -D__LINKER__` with `-MD -MF` `DEPFILE` tracking and attach the generated `.ld` to `LINK_DEPENDS` on the firmware target so `board_memmap.h` edits always relink.
+- **Mandatory Linker Script Invariants**:
+  1. Keep `.fw_info` (`KEEP(*(.fw_info))`) and `KEEP(*(.note.gnu.build-id))` in Flash; declare explicit `PHDRS` (`text` R|X, `data` R|W).
+  2. Export `_sram_start`/`_sram_end`, place `._stack (NOLOAD)` at the **bottom** of usable RAM so stack overflow triggers an immediate HardFault instead of corrupting `.bss`/`.data`, and pin 32-byte-aligned `.ram_fault (NOLOAD)` at the **top** of physical SRAM (`PHYS_RAM_ORIGIN + PHYS_RAM_SIZE - FAULT_RAM_SIZE`).
+  3. Enforce critical invariants directly via `.ld` `ASSERT(...)` (e.g., `HardFault_Handler != Default_Handler`, `.ram_fault` 32-byte alignment and non-zero size, vector-table alignment).
 
-## 4. Linker Script (`.ld`) Invariants
+## 4. Fault Safety & RTOS Integration (`bsp/rtos/`)
 
-1. `INCLUDE keel_memory_regions.ld` (and `INCLUDE keel_cortex_m_sections.ld` on standard Cortex-M boards); assert VTOR alignment and `.isr_vector` size `<= _keel_fw_info_offset`.
-2. Pin `.fw_info` at `ORIGIN(FLASH) + _keel_fw_info_offset` with `KEEP(*(.fw_info))` and `KEEP(*(.note.gnu.build-id))`.
-3. Export `_sram_start`/`_sram_end` from usable `RAM`, place `._stack (NOLOAD)` at the **bottom** of `RAM`, and pin 32-byte-aligned `.ram_handoff` / `.ram_fault` at the **top** of SRAM.
-4. Declare explicit `PHDRS` (`text` R|X, `data` R|W) to satisfy `-Wl,--fatal-warnings`.
-
-## 5. Faults, IRQs & RTOS Tuning
-
-- Boot inspects faults non-destructively (`keel_bsp_peek_fault()`); only the target App consumes and clears (`keel_bsp_last_fault()`). Override weak `keel_bsp_fault_emergency_hook()` on safety-critical boards to disable actuators before fault reset.
-- Hard real-time ISRs (priority `< configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`) must never call RTOS/`keel_osal_*_from_isr` APIs; communicate via lock-free `keel_ringbuf_t` or double-buffering.
-- Put board-specific FreeRTOS overrides in `bsp/boards/<board>/cfg/freertos/freertos_port_cfg.h`; never edit shared `bsp/rtos/freertos/FreeRTOSConfig.h` for board settings.
+- **Actuator Safe-Off**: Override weak `keel_bsp_fault_emergency_hook()` on power/motion boards to shut down PWM/actuators immediately inside `HardFault_Handler` / `KEEL_ASSERT` before fault logging or reset.
+- **Single-Source FreeRTOS Timebase**: FreeRTOS owns `SysTick_Handler` directly in RTOS builds. Convert `xTaskGetTickCountFromISR()` to milliseconds using 32-bit compile-time constant ratios (supporting non-1000 Hz tick rates without 64-bit software division). Never invoke blocking RTOS primitives before `vTaskStartScheduler()`. Place board-specific overrides in `bsp/boards/<board>/cfg/freertos/freertos_port_cfg.h`.

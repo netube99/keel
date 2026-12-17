@@ -1,115 +1,64 @@
 cmake_minimum_required(VERSION 3.21)
 
-set(BOARD "host_sim" CACHE STRING "Target board name under bsp/boards/")
-set(BOARD_REV "" CACHE STRING "Target PCB revision (e.g. 1_0)")
-set(KEEL_TARGET "" CACHE STRING "Firmware target under targets/ (auto-selected from non-demo targets if omitted)")
-set(KEEL_MEMORY_SLOT "" CACHE STRING "Flash slot override (empty=target default, or 'standalone')")
-set(KEEL_OSAL_BACKEND "" CACHE STRING "OSAL backend override: empty(target default), baremetal, or freertos")
-set(KEEL_DIAG_BACKEND "" CACHE STRING "Diagnostic backend override: empty(target default), uart, rtt, or both")
+set(KEEL_BOARD "" CACHE STRING "Board under bsp/boards/ (empty = host tests only)")
+set(KEEL_TARGET "" CACHE STRING "Firmware target under targets/")
 set(KEEL_SANITIZER "none" CACHE STRING "Host sanitizer mode: none, asan, or tsan")
-option(ENABLE_COVERAGE "Enable GCC/Clang --coverage instrumentation on host_sim self-owned targets" OFF)
+option(KEEL_HOST_FREERTOS "Include FreeRTOS POSIX port in host test builds" OFF)
 
-if(NOT KEEL_SANITIZER STREQUAL "none"
-   AND NOT KEEL_SANITIZER STREQUAL "asan"
-   AND NOT KEEL_SANITIZER STREQUAL "tsan")
-    message(FATAL_ERROR "Unsupported KEEL_SANITIZER='${KEEL_SANITIZER}'. Expected 'none', 'asan', or 'tsan'.")
-endif()
-
-project(keel VERSION 0.2.0 LANGUAGES C ASM)
+project(keel VERSION 0.3.0 LANGUAGES C ASM)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Auto-resolve KEEL_TARGET from non-demo product targets only; demo_* targets require explicit selection.
-if("${KEEL_TARGET}" STREQUAL "")
-    file(GLOB _target_entries LIST_DIRECTORIES true "${CMAKE_SOURCE_DIR}/targets/*")
-    set(_product_targets "")
-    set(_demo_targets "")
-    foreach(_entry IN LISTS _target_entries)
-        if(IS_DIRECTORY "${_entry}" AND EXISTS "${_entry}/target.cmake")
-            get_filename_component(_tname "${_entry}" NAME)
-            if(_tname MATCHES "^demo_")
-                list(APPEND _demo_targets "${_tname}")
-            else()
-                list(APPEND _product_targets "${_tname}")
-            endif()
-        endif()
-    endforeach()
-    list(LENGTH _product_targets _prod_count)
-    if(_prod_count EQUAL 1)
-        list(GET _product_targets 0 KEEL_TARGET)
-    elseif(EXISTS "${CMAKE_SOURCE_DIR}/targets/app/target.cmake")
-        set(KEEL_TARGET "app")
-    elseif(_prod_count GREATER 1)
-        message(FATAL_ERROR "Specify -DKEEL_TARGET=<name>. Available product targets: ${_product_targets}")
-    else()
-        message(FATAL_ERROR
-            "No product target found under targets/. Specify -DKEEL_TARGET=<demo_name> "
-            "explicitly (available demo targets: ${_demo_targets}) or use a CMakePresets.json preset."
-        )
-    endif()
+if(NOT KEEL_SANITIZER STREQUAL "none"
+   AND NOT KEEL_SANITIZER STREQUAL "asan"
+   AND NOT KEEL_SANITIZER STREQUAL "tsan")
+    message(FATAL_ERROR "Unsupported KEEL_SANITIZER='${KEEL_SANITIZER}'.")
+endif()
+if(NOT "${KEEL_BOARD}" STREQUAL "" AND NOT KEEL_SANITIZER STREQUAL "none")
+    message(FATAL_ERROR "KEEL_SANITIZER is only supported for host (KEEL_BOARD empty) builds.")
 endif()
 
-set(KEEL_TARGET_DIR "${CMAKE_SOURCE_DIR}/targets/${KEEL_TARGET}")
-set(KEEL_TARGET_CMAKE "${KEEL_TARGET_DIR}/target.cmake")
-if(NOT EXISTS "${KEEL_TARGET_CMAKE}")
-    message(FATAL_ERROR "Unknown KEEL_TARGET='${KEEL_TARGET}'. Expected ${KEEL_TARGET_CMAKE}")
-endif()
-
-# Default target properties before including target.cmake
+# --- Firmware target declaration (loaded before warnings so stack limit is known) ---
 set(KEEL_TARGET_VERSION "")
-set(KEEL_TARGET_FW_ID 0)
-set(KEEL_TARGET_DEFAULT_SLOT "standalone")
-set(KEEL_TARGET_DEFAULT_OSAL "baremetal")
-set(KEEL_TARGET_ALLOWED_OSAL "baremetal" "freertos")
-set(KEEL_TARGET_DEFAULT_DIAG "uart")
-set(KEEL_TARGET_USE_DRIVERS ON)
-set(KEEL_TARGET_USE_MIDDLEWARE ON)
-set(KEEL_TARGET_DRIVERS "")
-set(KEEL_TARGET_MIDDLEWARE "")
-set(KEEL_TARGET_MIN_STACK_SIZE 0x00000800)
+set(KEEL_TARGET_SLOT "")
+set(KEEL_TARGET_RUNTIME "baremetal")
+set(KEEL_TARGET_DIAG "uart")
+set(KEEL_TARGET_LOG_LEVEL "INFO")
 set(KEEL_TARGET_STACK_LIMIT "")
-set(KEEL_TARGET_TASK_STACK_LIMIT "")
-set(KEEL_TARGET_LOG_LEVEL "")
-set(KEEL_BOARD_MODULES "")
-set(KEEL_TARGET_SRCS "")
-set(KEEL_TARGET_SRCS_BAREMETAL "")
-set(KEEL_TARGET_SRCS_FREERTOS "")
-
-# Single-pass declarative load of target properties and per-OSAL source lists.
-include("${KEEL_TARGET_CMAKE}")
-
-if("${KEEL_OSAL_BACKEND}" STREQUAL "")
-    set(KEEL_OSAL_BACKEND "${KEEL_TARGET_DEFAULT_OSAL}")
-endif()
-if("${KEEL_DIAG_BACKEND}" STREQUAL "")
-    set(KEEL_DIAG_BACKEND "${KEEL_TARGET_DEFAULT_DIAG}")
-endif()
-
-if(NOT KEEL_OSAL_BACKEND STREQUAL "baremetal" AND NOT KEEL_OSAL_BACKEND STREQUAL "freertos")
-    message(FATAL_ERROR "Unsupported KEEL_OSAL_BACKEND='${KEEL_OSAL_BACKEND}'. Expected 'baremetal' or 'freertos'.")
-endif()
-list(FIND KEEL_TARGET_ALLOWED_OSAL "${KEEL_OSAL_BACKEND}" _osal_ok)
-if(_osal_ok EQUAL -1)
-    message(FATAL_ERROR "Target '${KEEL_TARGET}' forbids KEEL_OSAL_BACKEND='${KEEL_OSAL_BACKEND}' (allowed: ${KEEL_TARGET_ALLOWED_OSAL}).")
-endif()
-
-if(NOT KEEL_DIAG_BACKEND STREQUAL "uart"
-   AND NOT KEEL_DIAG_BACKEND STREQUAL "rtt"
-   AND NOT KEEL_DIAG_BACKEND STREQUAL "both")
-    message(FATAL_ERROR "Unsupported KEEL_DIAG_BACKEND='${KEEL_DIAG_BACKEND}'. Expected 'uart', 'rtt', or 'both'.")
-endif()
-
-if(KEEL_OSAL_BACKEND STREQUAL "freertos")
-    list(APPEND KEEL_TARGET_SRCS ${KEEL_TARGET_SRCS_FREERTOS})
-else()
-    list(APPEND KEEL_TARGET_SRCS ${KEEL_TARGET_SRCS_BAREMETAL})
-endif()
-
+set(KEEL_TARGET_ASSERT_TERSE OFF)
 set(_keel_log_compile_level "")
-if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "")
+
+if(NOT "${KEEL_BOARD}" STREQUAL "")
+    set(KEEL_TARGET_DRIVERS "")
+    set(KEEL_TARGET_MIDDLEWARE "")
+    set(KEEL_TARGET_BOARD_MODULES "")
+    set(KEEL_TARGET_SRCS "")
+    set(KEEL_BOARD_DIR "${CMAKE_SOURCE_DIR}/bsp/boards/${KEEL_BOARD}")
+    if(NOT EXISTS "${KEEL_BOARD_DIR}/board.cmake")
+        message(FATAL_ERROR "Unknown KEEL_BOARD='${KEEL_BOARD}'. Expected ${KEEL_BOARD_DIR}/board.cmake")
+    endif()
+    if("${KEEL_TARGET}" STREQUAL "")
+        message(FATAL_ERROR "KEEL_TARGET is required for firmware builds (e.g. -DKEEL_TARGET=<name>).")
+    endif()
+    set(KEEL_TARGET_DIR "${CMAKE_SOURCE_DIR}/targets/${KEEL_TARGET}")
+    if(NOT EXISTS "${KEEL_TARGET_DIR}/target.cmake")
+        message(FATAL_ERROR "Unknown KEEL_TARGET='${KEEL_TARGET}'. Expected ${KEEL_TARGET_DIR}/target.cmake")
+    endif()
+    include("${KEEL_TARGET_DIR}/target.cmake")
+
+    if(NOT KEEL_TARGET_RUNTIME STREQUAL "baremetal" AND NOT KEEL_TARGET_RUNTIME STREQUAL "freertos")
+        message(FATAL_ERROR "Unsupported KEEL_TARGET_RUNTIME='${KEEL_TARGET_RUNTIME}'.")
+    endif()
+    if(NOT KEEL_TARGET_DIAG STREQUAL "uart" AND NOT KEEL_TARGET_DIAG STREQUAL "rtt"
+       AND NOT KEEL_TARGET_DIAG STREQUAL "both" AND NOT KEEL_TARGET_DIAG STREQUAL "none")
+        message(FATAL_ERROR "Unsupported KEEL_TARGET_DIAG='${KEEL_TARGET_DIAG}'.")
+    endif()
+    if(NOT "${KEEL_TARGET_SLOT}" STREQUAL "" AND NOT KEEL_TARGET_SLOT MATCHES "^[A-Z0-9_]+$")
+        message(FATAL_ERROR "Invalid KEEL_TARGET_SLOT='${KEEL_TARGET_SLOT}'.")
+    endif()
     string(TOUPPER "${KEEL_TARGET_LOG_LEVEL}" KEEL_TARGET_LOG_LEVEL)
     if(KEEL_TARGET_LOG_LEVEL STREQUAL "NONE")
         set(_keel_log_compile_level "(-1)")
@@ -122,284 +71,194 @@ if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "")
     elseif(KEEL_TARGET_LOG_LEVEL STREQUAL "DEBUG")
         set(_keel_log_compile_level "3")
     else()
-        message(FATAL_ERROR "Unsupported KEEL_TARGET_LOG_LEVEL='${KEEL_TARGET_LOG_LEVEL}'. Expected NONE, ERROR, WARN, INFO, or DEBUG.")
+        message(FATAL_ERROR "Unsupported KEEL_TARGET_LOG_LEVEL='${KEEL_TARGET_LOG_LEVEL}'.")
     endif()
-endif()
-if(KEEL_TARGET_LOG_LEVEL STREQUAL "NONE" AND "diag" IN_LIST KEEL_BOARD_MODULES)
-    message(FATAL_ERROR
-        "Target '${KEEL_TARGET}' sets KEEL_TARGET_LOG_LEVEL='NONE' while enabling 'diag' in "
-        "KEEL_BOARD_MODULES. Remove 'diag' from KEEL_BOARD_MODULES when compiling out logging."
-    )
-endif()
-
-set(BOARD_CMAKE "${CMAKE_SOURCE_DIR}/bsp/boards/${BOARD}/board.cmake")
-if(NOT EXISTS "${BOARD_CMAKE}")
-    message(FATAL_ERROR "Unknown BOARD='${BOARD}'. Expected ${BOARD_CMAKE}")
+    if(KEEL_TARGET_LOG_LEVEL STREQUAL "NONE" AND NOT KEEL_TARGET_DIAG STREQUAL "none")
+        message(FATAL_ERROR "KEEL_TARGET_LOG_LEVEL=NONE requires KEEL_TARGET_DIAG=none.")
+    endif()
 endif()
 
 include("${CMAKE_SOURCE_DIR}/cmake/warnings.cmake")
-include("${CMAKE_SOURCE_DIR}/cmake/keel_board_helpers.cmake")
-include("${CMAKE_SOURCE_DIR}/cmake/keel_memory_map.cmake")
-include("${CMAKE_SOURCE_DIR}/cmake/firmware_artifacts.cmake")
 
-# Helper to resolve layer module names or relative paths cleanly without hardcoding filenames here.
-function(_keel_resolve_layer_srcs OUT_VAR LAYER_DIR)
-    set(_resolved "")
-    foreach(_entry IN LISTS ARGN)
-        if(_entry MATCHES "\\.c$")
-            if(IS_ABSOLUTE "${_entry}")
-                set(_path "${_entry}")
-            else()
-                set(_path "${CMAKE_SOURCE_DIR}/${_entry}")
-            endif()
-        else()
-            set(_path "${CMAKE_SOURCE_DIR}/${LAYER_DIR}/${_entry}.c")
-        endif()
-        if(NOT EXISTS "${_path}")
-            message(FATAL_ERROR "Layer source not found for '${_entry}': expected ${_path}")
-        endif()
-        list(APPEND _resolved "${_path}")
-    endforeach()
-    set(${OUT_VAR} "${_resolved}" PARENT_SCOPE)
-endfunction()
-
-# Target-wide policy INTERFACE applied uniformly to all self-owned firmware libraries.
+# Target-scoped policy applied to all self-owned firmware libraries through keel_core.
 add_library(keel_target_policy INTERFACE)
-if(NOT "${_keel_log_compile_level}" STREQUAL "")
-    target_compile_definitions(keel_target_policy INTERFACE KEEL_LOG_COMPILE_LEVEL=${_keel_log_compile_level})
+if(NOT "${KEEL_BOARD}" STREQUAL "")
+    target_compile_definitions(keel_target_policy INTERFACE
+        KEEL_LOG_COMPILE_LEVEL=${_keel_log_compile_level}
+    )
+    if(NOT "${KEEL_TARGET_SLOT}" STREQUAL "")
+        target_compile_definitions(keel_target_policy INTERFACE
+            KEEL_TARGET_SLOT=${KEEL_TARGET_SLOT}
+            KEEL_TARGET_SLOT_${KEEL_TARGET_SLOT}=1
+        )
+    endif()
+    if(KEEL_TARGET_ASSERT_TERSE)
+        target_compile_definitions(keel_target_policy INTERFACE KEEL_ASSERT_TERSE=1)
+    endif()
+    if(KEEL_TARGET_RUNTIME STREQUAL "freertos")
+        target_compile_definitions(keel_target_policy INTERFACE KEEL_USE_FREERTOS=1)
+    endif()
 endif()
 
-# Board resolves memory map, defines keel_arch_flags, keel_mcu, keel_board (composed from
-# KEEL_BOARD_MODULES), optional RTOS/diag libs, BOARD_MAIN_SRC, and keel_board_configure_executable().
-include("${BOARD_CMAKE}")
-include("${CMAKE_SOURCE_DIR}/cmake/fw_meta.cmake")
-include("${CMAKE_SOURCE_DIR}/cmake/osal_cfg.cmake")
-
-if(BOARD STREQUAL "host_sim" AND TARGET keel_arch_flags)
+if("${KEEL_BOARD}" STREQUAL "")
+    add_library(keel_host_flags INTERFACE)
+    target_compile_definitions(keel_host_flags INTERFACE _POSIX_C_SOURCE=200809L)
+    target_link_libraries(keel_host_flags INTERFACE keel_repro_flags)
     if(KEEL_SANITIZER STREQUAL "asan")
-        target_compile_options(keel_arch_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
-        target_link_options(keel_arch_flags INTERFACE -fsanitize=address,undefined)
-        target_compile_definitions(keel_arch_flags INTERFACE KEEL_SANITIZER_ASAN=1)
+        target_compile_options(keel_host_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(keel_host_flags INTERFACE -fsanitize=address,undefined)
+        target_compile_definitions(keel_host_flags INTERFACE KEEL_SANITIZER_ASAN=1)
     elseif(KEEL_SANITIZER STREQUAL "tsan")
-        target_compile_options(keel_arch_flags INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
-        target_link_options(keel_arch_flags INTERFACE -fsanitize=thread)
-        target_compile_definitions(keel_arch_flags INTERFACE KEEL_SANITIZER_TSAN=1)
-    endif()
-    if(ENABLE_COVERAGE AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(keel_target_policy INTERFACE --coverage -O0)
-        target_link_options(keel_arch_flags INTERFACE --coverage)
+        target_compile_options(keel_host_flags INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
+        target_link_options(keel_host_flags INTERFACE -fsanitize=thread)
+        target_compile_definitions(keel_host_flags INTERFACE KEEL_SANITIZER_TSAN=1)
     endif()
 endif()
 
+# --- core: OS/ISA-agnostic Zone A primitives ---
 set(KEEL_CORE_SRCS
-    core/assert.c
     core/crc.c
     core/err.c
     core/fw_info.c
     core/reset.c
     core/ringbuf.c
 )
-if(NOT KEEL_ACTIVE_SLOT STREQUAL "standalone" OR BOARD STREQUAL "host_sim")
-    list(APPEND KEEL_CORE_SRCS core/boot_handoff.c)
-endif()
-if(NOT KEEL_TARGET_LOG_LEVEL STREQUAL "NONE" OR BOARD STREQUAL "host_sim")
+if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "NONE")
     list(APPEND KEEL_CORE_SRCS core/log.c)
 endif()
-if(KEEL_OSAL_BACKEND STREQUAL "baremetal")
-    list(APPEND KEEL_CORE_SRCS core/osal.c)
-endif()
 
-# Zone A (OS-agnostic): core, drivers, portable middleware never link freertos_kernel or vendor SDKs
-add_library(keel_core STATIC
-    ${KEEL_CORE_SRCS}
-)
-add_dependencies(keel_core fw_meta_update)
-target_include_directories(keel_core
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}
-        ${FW_META_GEN_DIR}
-        ${KEEL_OSAL_CFG_DIR}
-)
+add_library(keel_core STATIC ${KEEL_CORE_SRCS})
+target_include_directories(keel_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(keel_core
+    PUBLIC
+        keel_target_policy
     PRIVATE
-        keel_arch_flags
         project_warnings
 )
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(keel_core PRIVATE -Wsign-conversion)
 endif()
-
-# Assemble keel_drivers strictly from target-declared KEEL_TARGET_DRIVERS (plus optional
-# product-owned drivers/sources.cmake when building non-demo product targets).
-set(KEEL_DRIVER_SRCS "")
-if(KEEL_TARGET_USE_DRIVERS)
-    if(NOT KEEL_TARGET MATCHES "^demo_" AND EXISTS "${CMAKE_SOURCE_DIR}/drivers/sources.cmake")
-        include("${CMAKE_SOURCE_DIR}/drivers/sources.cmake")
-    endif()
-    _keel_resolve_layer_srcs(_target_driver_srcs "drivers" ${KEEL_TARGET_DRIVERS})
-    list(APPEND KEEL_DRIVER_SRCS ${_target_driver_srcs})
-    list(REMOVE_DUPLICATES KEEL_DRIVER_SRCS)
-    if(KEEL_DRIVER_SRCS)
-        add_library(keel_drivers STATIC ${KEEL_DRIVER_SRCS})
-        target_link_libraries(keel_drivers
-            PUBLIC
-                keel_core
-            PRIVATE
-                keel_arch_flags
-                project_warnings
-        )
-    else()
-        add_library(keel_drivers INTERFACE)
-        target_link_libraries(keel_drivers INTERFACE keel_core)
-    endif()
-    if(TARGET keel_board)
-        target_link_libraries(keel_board PUBLIC keel_drivers)
-    endif()
+if("${KEEL_BOARD}" STREQUAL "")
+    target_link_libraries(keel_core PRIVATE keel_host_flags)
 endif()
 
-# Assemble keel_middleware (Zone A) and optional keel_middleware_rtos (Zone B) strictly from
-# target-declared KEEL_TARGET_MIDDLEWARE (plus optional product middleware/sources.cmake).
-set(KEEL_MIDDLEWARE_SRCS "")
-if(KEEL_TARGET_USE_MIDDLEWARE)
-    if(NOT KEEL_TARGET MATCHES "^demo_" AND EXISTS "${CMAKE_SOURCE_DIR}/middleware/sources.cmake")
-        include("${CMAKE_SOURCE_DIR}/middleware/sources.cmake")
-    endif()
-    _keel_resolve_layer_srcs(_target_mw_srcs "middleware" ${KEEL_TARGET_MIDDLEWARE})
-    list(APPEND KEEL_MIDDLEWARE_SRCS ${_target_mw_srcs})
-    list(REMOVE_DUPLICATES KEEL_MIDDLEWARE_SRCS)
-
-    set(KEEL_MIDDLEWARE_PORTABLE_SRCS "")
-    set(KEEL_MIDDLEWARE_RTOS_SRCS "")
-    foreach(_mw_src IN LISTS KEEL_MIDDLEWARE_SRCS)
-        if(IS_ABSOLUTE "${_mw_src}")
-            file(RELATIVE_PATH _mw_rel "${CMAKE_SOURCE_DIR}" "${_mw_src}")
+function(keel_add_layer_library NAME LAYER ENTRIES)
+    set(_srcs "")
+    foreach(_e IN LISTS ENTRIES)
+        if(IS_ABSOLUTE "${_e}")
+            set(_p "${_e}")
         else()
-            set(_mw_rel "${_mw_src}")
+            set(_p "${CMAKE_SOURCE_DIR}/${LAYER}/${_e}.c")
         endif()
-        if(_mw_rel MATCHES "^middleware/rtos/")
-            list(APPEND KEEL_MIDDLEWARE_RTOS_SRCS "${_mw_src}")
-        else()
-            list(APPEND KEEL_MIDDLEWARE_PORTABLE_SRCS "${_mw_src}")
+        if(NOT EXISTS "${_p}")
+            message(FATAL_ERROR "Unknown ${LAYER} source '${_e}': expected ${_p}")
         endif()
+        list(APPEND _srcs "${_p}")
     endforeach()
-
-    if(KEEL_MIDDLEWARE_PORTABLE_SRCS)
-        add_library(keel_middleware STATIC ${KEEL_MIDDLEWARE_PORTABLE_SRCS})
-        target_link_libraries(keel_middleware
-            PUBLIC
-                keel_core
-            PRIVATE
-                keel_arch_flags
-                project_warnings
-        )
-        if(TARGET keel_drivers)
-            target_link_libraries(keel_middleware PUBLIC keel_drivers)
+    if(_srcs)
+        add_library(${NAME} STATIC ${_srcs})
+        target_link_libraries(${NAME} PUBLIC keel_core PRIVATE project_warnings)
+        if(TARGET keel_arch_flags)
+            target_link_libraries(${NAME} PRIVATE keel_arch_flags)
+        endif()
+        if(TARGET keel_host_flags)
+            target_link_libraries(${NAME} PRIVATE keel_host_flags)
         endif()
     else()
-        add_library(keel_middleware INTERFACE)
-        target_link_libraries(keel_middleware INTERFACE keel_core)
-        if(TARGET keel_drivers)
-            target_link_libraries(keel_middleware INTERFACE keel_drivers)
-        endif()
+        add_library(${NAME} INTERFACE)
+        target_link_libraries(${NAME} INTERFACE keel_core)
     endif()
+endfunction()
 
-    if(KEEL_MIDDLEWARE_RTOS_SRCS)
-        if(NOT KEEL_OSAL_BACKEND STREQUAL "freertos" OR NOT TARGET freertos_kernel)
-            message(FATAL_ERROR
-                "middleware/rtos/ sources require KEEL_OSAL_BACKEND='freertos' "
-                "(got '${KEEL_OSAL_BACKEND}'): ${KEEL_MIDDLEWARE_RTOS_SRCS}"
-            )
-        endif()
-        add_library(keel_middleware_rtos STATIC ${KEEL_MIDDLEWARE_RTOS_SRCS})
-        target_link_libraries(keel_middleware_rtos
-            PUBLIC
-                keel_core
-                keel_middleware
-            PRIVATE
-                freertos_kernel
-                keel_arch_flags
-                project_warnings
-        )
-        if(TARGET keel_drivers)
-            target_link_libraries(keel_middleware_rtos PUBLIC keel_drivers)
-        endif()
+function(keel_link_middleware_drivers)
+    get_target_property(_mw_type keel_middleware TYPE)
+    if(_mw_type STREQUAL "INTERFACE_LIBRARY")
+        target_link_libraries(keel_middleware INTERFACE keel_drivers)
+    else()
+        target_link_libraries(keel_middleware PUBLIC keel_drivers)
     endif()
-endif()
+endfunction()
 
-# Active firmware target library
-add_library(keel_target STATIC
-    ${KEEL_TARGET_SRCS}
-)
-target_link_libraries(keel_target
-    PUBLIC
-        keel_core
-    PRIVATE
-        keel_arch_flags
-        project_warnings
-)
-if(KEEL_TARGET_USE_DRIVERS AND TARGET keel_drivers)
-    target_link_libraries(keel_target PUBLIC keel_drivers)
-endif()
-if(KEEL_TARGET_USE_MIDDLEWARE AND TARGET keel_middleware)
-    target_link_libraries(keel_target PUBLIC keel_middleware)
-endif()
-if(KEEL_TARGET_USE_MIDDLEWARE AND TARGET keel_middleware_rtos)
-    target_link_libraries(keel_target PUBLIC keel_middleware_rtos)
-endif()
-if(KEEL_OSAL_BACKEND STREQUAL "freertos" AND TARGET freertos_kernel)
-    target_link_libraries(keel_target PRIVATE freertos_kernel)
-endif()
-
-# Standalone builds supply weak default keel_boot_* stubs so single-firmware boards need zero Boot code.
-if(KEEL_ACTIVE_SLOT STREQUAL "standalone")
-    add_library(keel_boot_weak STATIC
-        bsp/keel_boot_weak.c
-    )
-    target_link_libraries(keel_boot_weak
-        PRIVATE
-            keel_core
-            keel_arch_flags
-            project_warnings
-    )
-endif()
-
-# Firmware executable
-add_executable(firmware
-    ${BOARD_MAIN_SRC}
-)
-target_link_libraries(firmware
-    PRIVATE
-        keel_target
-)
-keel_board_configure_executable(firmware)
-if(TARGET keel_boot_weak)
-    target_link_libraries(firmware PRIVATE keel_boot_weak)
-endif()
-
-# Apply target policy (KEEL_LOG_COMPILE_LEVEL) uniformly across all self-owned firmware libraries.
-foreach(_keel_fw_lib
-    keel_core
-    keel_drivers
-    keel_middleware
-    keel_middleware_rtos
-    keel_target
-    keel_mcu
-    keel_board
-    keel_rtos
-    keel_segger_rtt
-    keel_newlib_noheap
-    keel_boot_weak
-    firmware
-)
-    if(TARGET ${_keel_fw_lib})
-        get_target_property(_lib_type ${_keel_fw_lib} TYPE)
-        if(NOT _lib_type STREQUAL "INTERFACE_LIBRARY")
-            target_link_libraries(${_keel_fw_lib} PRIVATE keel_target_policy)
-        endif()
+# --- Host test-only build stops here ---
+if("${KEEL_BOARD}" STREQUAL "")
+    include("${CMAKE_SOURCE_DIR}/cmake/fw_meta.cmake")
+    target_include_directories(keel_core PUBLIC ${FW_META_GEN_DIR})
+    add_dependencies(keel_core fw_meta_update)
+    if(NOT KEEL_HOST_FREERTOS)
+        foreach(_entry IN LISTS KEEL_TARGET_MIDDLEWARE)
+            if("${_entry}" MATCHES "^rtos/")
+                message(FATAL_ERROR "middleware/rtos/ sources require KEEL_HOST_FREERTOS=ON "
+                                    "(layer-relative entry): ${_entry}")
+            endif()
+        endforeach()
     endif()
-endforeach()
-
-if(BOARD STREQUAL "host_sim")
+    keel_add_layer_library(keel_drivers drivers "${KEEL_TARGET_DRIVERS}")
+    keel_add_layer_library(keel_middleware middleware "${KEEL_TARGET_MIDDLEWARE}")
+    keel_link_middleware_drivers()
     enable_testing()
     add_subdirectory(tests)
+    return()
+endif()
+
+# --- Firmware build ---
+include("${KEEL_BOARD_DIR}/board.cmake")
+include("${CMAKE_SOURCE_DIR}/cmake/fw_meta.cmake")
+include("${CMAKE_SOURCE_DIR}/cmake/firmware.cmake")
+
+target_link_libraries(keel_core PRIVATE keel_arch_flags)
+target_include_directories(keel_core PUBLIC ${FW_META_GEN_DIR})
+add_dependencies(keel_core fw_meta_update)
+
+foreach(_mod IN LISTS KEEL_TARGET_BOARD_MODULES)
+    if(NOT _mod IN_LIST KEEL_BOARD_MODULE_NAMES)
+        message(FATAL_ERROR "Unknown KEEL_TARGET_BOARD_MODULES entry '${_mod}' for board '${KEEL_BOARD}'.")
+    endif()
+    target_sources(keel_board PRIVATE "${KEEL_BOARD_DIR}/bsp_${_mod}.c")
+endforeach()
+
+if(NOT KEEL_TARGET_RUNTIME STREQUAL "freertos")
+    foreach(_entry IN LISTS KEEL_TARGET_MIDDLEWARE)
+        if("${_entry}" MATCHES "^rtos/")
+            message(FATAL_ERROR "middleware/rtos/ sources require KEEL_TARGET_RUNTIME=freertos "
+                                "(layer-relative entry): ${_entry}")
+        endif()
+    endforeach()
+endif()
+
+keel_add_layer_library(keel_drivers drivers "${KEEL_TARGET_DRIVERS}")
+keel_add_layer_library(keel_middleware middleware "${KEEL_TARGET_MIDDLEWARE}")
+keel_link_middleware_drivers()
+if(KEEL_TARGET_RUNTIME STREQUAL "freertos" AND TARGET freertos_kernel)
+    get_target_property(_keel_mw_type keel_middleware TYPE)
+    if(_keel_mw_type STREQUAL "INTERFACE_LIBRARY")
+        target_link_libraries(keel_middleware INTERFACE freertos_kernel)
+    else()
+        target_link_libraries(keel_middleware PRIVATE freertos_kernel)
+    endif()
+endif()
+
+add_executable(firmware "${KEEL_TARGET_DIR}/main.c" ${KEEL_TARGET_SRCS})
+target_link_libraries(firmware
+    PRIVATE
+        keel_drivers
+        keel_middleware
+        keel_board
+        keel_mcu
+        ${KEEL_BOARD_LINK_LIBS}
+        keel_core
+        project_warnings
+        keel_arch_flags
+)
+
+keel_preprocess_ld(KEEL_BOARD_LD "${KEEL_BOARD_LD_SRC}")
+target_link_options(firmware PRIVATE
+    "-T${KEEL_BOARD_LD}"
+    "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/firmware.map"
+    "-Wl,-u,keel_fw_info_get"
+)
+set_property(TARGET firmware APPEND PROPERTY LINK_DEPENDS "${KEEL_BOARD_LD}")
+add_dependencies(firmware keel_ld)
+keel_firmware_artifacts(firmware)
+if(COMMAND keel_board_add_flash_target)
+    keel_board_add_flash_target(firmware)
 endif()
