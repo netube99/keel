@@ -53,6 +53,9 @@ const char *keel_bsp_clock_desc(void);
 /** @brief Initialize the diagnostic channel and bind the core log sink when compiled in. */
 KEEL_NODISCARD keel_err_t keel_bsp_diag_init(void);
 
+/** @brief Return the latched KEEL_RESET_* bitmask for the last reset. */
+uint32_t keel_bsp_reset_cause_bits(void);
+
 /** @brief Return a human-readable description of the last reset reason. */
 const char *keel_bsp_reset_reason(void);
 

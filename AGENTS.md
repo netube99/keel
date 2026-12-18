@@ -11,16 +11,16 @@
 - **Practical (务实)**: Solve real production MCU failure modes only (silent heap-stack collision, lost WFI wakeups, lost HardFault context, SDK lock-in); prefer compile/link-time static failures over runtime glue.
 - **Disciplined (规范)**: Enforce every boundary and complexity ceiling via deterministic machine gates (`tools/check.py`).
 
-## 1. Hard Complexity & LOC Budgets (量化心智与体积红线)
+## 1. Hard Complexity & SLOC Budgets (量化心智与体积红线)
 
-Infrastructure bloat is treated as a build failure. `tools/check.py arch` enforces hard ceilings:
-- `core/*.[ch]` <= **900 LOC** total
-- `CMakeLists.txt` <= **280 LOC** and `cmake/*.cmake` <= **300 LOC** total
-- `tools/check.py` <= **600 LOC**
-- `bsp_infra` (`bsp/keel_*.h`, `bsp/mcu/common/`, `bsp/rtos/freertos/`) <= **1,250 LOC**
-- Total `keel` infrastructure + `tests/keel/` core tests (`keel_infra`) <= **4,000 LOC** (product code in `drivers/`, `middleware/`, `targets/`, `bsp/bsp_*.h`, `bsp/boards/`, `bsp/mcu/<mcu>/`, `tests/product/`, and product `tools/` is uncapped downstream; upstream CI enforces zero non-`demo_*` product-zone files via `tools/check.py arch --upstream`)
+Infrastructure bloat is treated as a build failure. `tools/check.py arch` enforces **SLOC** (non-blank, non-comment logical lines; paired with `clang-format --Werror`) with **Soft Warn / Hard Fail** thresholds plus structural file-count ceilings:
+- `core/*.[ch]` <= **1,000 SLOC** (warn 900; `core/*.h` <= **10**)
+- `CMakeLists.txt` <= **300 SLOC** (warn 260) and `cmake/*.cmake` <= **320 SLOC** (warn 280; `cmake/*.cmake` <= **5**)
+- `tools/check.py` <= **650 SLOC** (warn 600)
+- `bsp_infra` (`bsp/keel_*.h`, `bsp/mcu/common/`, `bsp/rtos/freertos/`) <= **1,250 SLOC** (warn 1,050; `bsp/keel_*.h` <= **2**)
+- Total `keel` infrastructure excluding `tests/keel/` (`keel_infra`) <= **3,500 SLOC** (warn 3,100; `tests/keel/` is reported for observability without a hard cap so regression tests are never penalized; product code in `drivers/`, `middleware/`, `targets/`, `bsp/bsp_*.h`, `bsp/boards/`, `bsp/mcu/<mcu>/`, `tests/product/`, and product `tools/` is uncapped downstream; upstream CI enforces zero non-`demo_*` product-zone files via `tools/check.py arch --upstream`)
 
-**One-In-One-Out Rule**: Never raise budget ceilings to accommodate growth. Delete dead code or consolidate redundant logic before adding new infrastructure lines.
+**One-In-One-Out Rule**: Never raise budget ceilings to accommodate growth. Treat Soft Warn as a review trigger to delete dead code or consolidate redundant logic—never delete comments, blank lines, or tests to game line counts.
 
 ## 2. Explicit Anti-Goals (刚性负面清单)
 

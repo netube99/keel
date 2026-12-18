@@ -67,8 +67,13 @@ void at32l021_port_reset_latch_early(void)
     crm_flag_clear(CRM_ALL_RESET_FLAG);
 }
 
-const char *keel_bsp_reset_reason(void)
+uint32_t keel_bsp_reset_cause_bits(void)
 {
     at32l021_port_reset_latch_early();
-    return keel_reset_cause_str(g_reset_cause, "UNKNOWN");
+    return g_reset_cause;
+}
+
+const char *keel_bsp_reset_reason(void)
+{
+    return keel_reset_cause_str(keel_bsp_reset_cause_bits(), "UNKNOWN");
 }

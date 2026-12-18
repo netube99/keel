@@ -10,8 +10,11 @@ extern "C"
 {
 #endif
 
-/** @brief Start the 1 kHz baremetal SysTick timebase backing keel_tick_ms(). */
+/** @brief Start or reconfigure the 1 kHz baremetal SysTick timebase backing keel_tick_ms(). */
 KEEL_NODISCARD keel_err_t cortex_m_systick_init(void);
+
+/** @brief Atomically advance the baremetal millisecond tick after DeepSleep/STOP wakeup. */
+void cortex_m_systick_advance(uint32_t delta_ms);
 
 /**
  * @brief Validate the target vector table and atomically launch the image.
