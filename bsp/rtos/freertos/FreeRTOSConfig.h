@@ -19,8 +19,15 @@
 #define configUSE_PREEMPTION                    1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
 #define configUSE_IDLE_HOOK                     0
+#ifndef configUSE_TICK_HOOK
 #define configUSE_TICK_HOOK                     1
+#endif
+#ifndef configUSE_TICKLESS_IDLE
+#define configUSE_TICKLESS_IDLE                 0
+#endif
+#ifndef configTICK_RATE_HZ
 #define configTICK_RATE_HZ                      ((TickType_t)1000)
+#endif
 #ifndef configMAX_PRIORITIES
 #define configMAX_PRIORITIES                    6
 #endif
@@ -51,17 +58,25 @@
 #define INCLUDE_uxTaskGetStackHighWaterMark     1
 
 #if defined(KEEL_FREERTOS_PORT_POSIX)
+#ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)1000000)
+#endif
 #ifndef configMINIMAL_STACK_SIZE
 #define configMINIMAL_STACK_SIZE                ((unsigned short)128)
 #endif
+#ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          0
-#elif defined(KEEL_FREERTOS_PORT_ARM_CM0)
+#endif
+#elif defined(KEEL_FREERTOS_PORT_ARM_CM0) || defined(KEEL_FREERTOS_PORT_CUSTOM)
+#ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)keel_bsp_cpu_clock_hz())
+#endif
 #ifndef configMINIMAL_STACK_SIZE
 #define configMINIMAL_STACK_SIZE                ((unsigned short)128)
 #endif
+#ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          2
+#endif
 #ifndef configENABLE_MPU
 #define configENABLE_MPU                        0
 #endif
@@ -72,7 +87,7 @@
 #define configENABLE_TRUSTZONE                  0
 #endif
 #else
-#error "Unknown FreeRTOS port: define KEEL_FREERTOS_PORT_POSIX or KEEL_FREERTOS_PORT_ARM_CM0"
+#error "Unknown FreeRTOS port: define KEEL_FREERTOS_PORT_POSIX, KEEL_FREERTOS_PORT_ARM_CM0, or KEEL_FREERTOS_PORT_CUSTOM"
 #endif
 
 #if (configUSE_TIMERS == 1)

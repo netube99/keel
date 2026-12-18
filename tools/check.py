@@ -112,8 +112,10 @@ def _cross_compiler(preset: Preset) -> str | None:
         if str(tool).endswith(("gcc", "clang")):
             return str(tool)
     raw_tc = _preset_cache(preset, "CMAKE_TOOLCHAIN_FILE")
-    if raw_tc and "arm-none-eabi" in Path(_expand_vars(raw_tc, preset.name)).name:
-        return "arm-none-eabi-gcc"
+    if raw_tc:
+        stem = Path(_expand_vars(raw_tc, preset.name)).stem
+        if stem.endswith(("-gcc", "-clang")):
+            return stem
     return None
 
 def skip_reason(preset: Preset) -> str | None:
@@ -263,7 +265,7 @@ def _infra_bucket(rel: str) -> str | None:
         return "core"
     if rel == "CMakeLists.txt":
         return "root_cmake"
-    if rel.startswith("cmake/") and rel.endswith(".cmake"):
+    if rel.startswith("cmake/") and rel.endswith(".cmake") and not rel.startswith("cmake/toolchains/"):
         return "cmake"
     if rel == "tools/check.py":
         return "check"

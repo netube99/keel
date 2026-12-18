@@ -208,7 +208,7 @@ void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, .
 {
     char buf[KEEL_LOG_LINE_BUF_SIZE];
     log_buf_t out = {.buf = buf, .cap = KEEL_LOG_LINE_BUF_SIZE - 2u, .pos = 0u, .truncated = false};
-    va_list args;
+    va_list args = {0};
     keel_log_write_fn_t write_fn = g_write_fn;
     const void *write_ctx = g_write_ctx;
     keel_log_lock_fn_t lock_fn = g_panic ? NULL : g_lock_fn;

@@ -11,7 +11,7 @@ function(keel_preprocess_ld OUT_VAR SRC)
         list(APPEND _defs "-DKEEL_TARGET_SLOT=${KEEL_TARGET_SLOT}"
                           "-DKEEL_TARGET_SLOT_${KEEL_TARGET_SLOT}=1")
     endif()
-    set(_incs "")
+    set(_incs "-I${CMAKE_SOURCE_DIR}")
     foreach(_dir IN LISTS KEEL_BOARD_LD_INCLUDES)
         list(APPEND _incs "-I${_dir}")
     endforeach()

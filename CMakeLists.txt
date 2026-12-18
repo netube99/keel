@@ -236,6 +236,7 @@ target_link_libraries(firmware
         keel_board
         keel_mcu
         ${KEEL_BOARD_LINK_LIBS}
+        ${KEEL_TARGET_LIBS}
         keel_core
         project_warnings
         keel_arch_flags
