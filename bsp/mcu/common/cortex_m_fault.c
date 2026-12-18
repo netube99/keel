@@ -49,9 +49,9 @@ KEEL_WEAK void keel_bsp_fault_emergency_hook(void)
 {
 }
 
-/* ARMv6-M exposes no configurable fault status registers; aux[] stays zero for future ports. */
+/* Capture CM3+ fault status registers into aux[0..3] on exceptions; zero on CM0+ or FATAL. */
 static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t psr, uint32_t sp,
-                               uint32_t line, int32_t err)
+                               uint32_t line, int32_t err, bool is_exc)
 {
     g_fault_rec = (fault_record_t){0};
     g_fault_rec.type = type;
@@ -61,6 +61,19 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
     g_fault_rec.sp = sp;
     g_fault_rec.line = line;
     g_fault_rec.err = err;
+#if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
+    if (is_exc)
+    {
+        uint32_t cfsr = SCB->CFSR;
+
+        g_fault_rec.aux[0] = cfsr;
+        g_fault_rec.aux[1] = SCB->HFSR;
+        g_fault_rec.aux[2] = ((cfsr & SCB_CFSR_MMARVALID_Msk) != 0u) ? SCB->MMFAR : 0u;
+        g_fault_rec.aux[3] = ((cfsr & SCB_CFSR_BFARVALID_Msk) != 0u) ? SCB->BFAR : 0u;
+    }
+#else
+    KEEL_UNUSED(is_exc);
+#endif
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
     g_fault_rec.crc32 = keel_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
@@ -89,6 +102,12 @@ KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type)
     uint32_t psr = 0u;
 
     __disable_irq();
+#if defined(__FPU_USED) && (__FPU_USED == 1U)
+    /* Cancel pending lazy FP state preservation so the emergency hook cannot nest-fault. */
+    FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
+    __DSB();
+    __ISB();
+#endif
     keel_bsp_fault_emergency_hook();
     /* Only trust an exception frame that is 4-byte aligned inside usable SRAM. */
     if ((addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
@@ -98,7 +117,7 @@ KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type)
         pc = frame[6];
         psr = frame[7];
     }
-    fault_record_store(fault_type, pc, lr, psr, (uint32_t)addr, 0u, (int32_t)KEEL_ERR_FAIL);
+    fault_record_store(fault_type, pc, lr, psr, (uint32_t)addr, 0u, (int32_t)KEEL_ERR_FAIL, true);
     fault_reset_forever();
 }
 
@@ -139,6 +158,13 @@ __attribute__((naked)) void HardFault_Handler(void)
                    "4:   movs r1, #1\n"
                    "b    cortex_m_exc_save\n");
 }
+
+#if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
+/* Reason: route CM3+ configurable fault vectors into HardFault_Handler if SHCSR enables them. */
+void MemManage_Handler(void) __attribute__((alias("HardFault_Handler")));
+void BusFault_Handler(void) __attribute__((alias("HardFault_Handler")));
+void UsageFault_Handler(void) __attribute__((alias("HardFault_Handler")));
+#endif
 
 static bool fault_read_impl(keel_bsp_fault_info_t *out_info, bool clear_record)
 {
@@ -201,7 +227,7 @@ KEEL_NORETURN void keel_assert_fail(const char *file, uint32_t line)
     __disable_irq();
     keel_bsp_fault_emergency_hook();
     fault_record_store((uint32_t)KEEL_BSP_FAULT_FATAL, 0u, caller_lr, 0u, fault_active_sp(), line,
-                       (int32_t)KEEL_ERR_FAIL);
+                       (int32_t)KEEL_ERR_FAIL, false);
 
     keel_bsp_emergency_write("ASSERT ", 7u);
     if (file != NULL)
@@ -221,6 +247,6 @@ KEEL_NORETURN void keel_bsp_fatal(keel_err_t err)
     __disable_irq();
     keel_bsp_fault_emergency_hook();
     fault_record_store((uint32_t)KEEL_BSP_FAULT_FATAL, 0u, caller_lr, 0u, fault_active_sp(), 0u,
-                       (int32_t)err);
+                       (int32_t)err, false);
     fault_reset_forever();
 }

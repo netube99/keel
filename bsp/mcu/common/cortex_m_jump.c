@@ -45,8 +45,17 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
         NVIC->ICPR[i] = 0xFFFFFFFFu;
     }
 
-    /* AT32L021 implements VTOR; the target image relocates it to its own slot */
+    /* Relocate VTOR and restore reset-state interrupt masks, fault enables, and FPU flags. */
     SCB->VTOR = vector_addr;
+#if defined(__FPU_USED) && (__FPU_USED == 1U)
+    FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
+#endif
+#if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
+    SCB->SHCSR &=
+        ~(SCB_SHCSR_USGFAULTENA_Msk | SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_MEMFAULTENA_Msk);
+    __set_BASEPRI(0u);
+    __set_FAULTMASK(0u);
+#endif
     __set_CONTROL(0u);
     /* Target Reset_Handler expects reset state (PRIMASK=0): enable IRQs before branching. */
     __enable_irq();

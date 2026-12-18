@@ -1,4 +1,4 @@
-# bsp/AGENTS.md — MCU, Board, RTOS & Linker Porting Contract
+# bsp/README.md — MCU, Board, RTOS & Linker Porting Contract
 
 Read this before adding or modifying files under `bsp/mcu/`, `bsp/boards/`, `bsp/rtos/`, or linker scripts.
 
