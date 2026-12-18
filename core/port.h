@@ -15,7 +15,8 @@ void keel_irq_restore(uint32_t state);
 /* Caller is inside keel_irq_save: WFI while masked (prevents lost wakeups), then restore
  * saved_state; callers that retry must re-save before each iteration. */
 void keel_wfi_from_irq_disabled(uint32_t saved_state);
-/* Monotonic ms timebase; ISR-safe. Task-context delay (FreeRTOS: scheduler must run). */
+/* Monotonic ms timebase (ISR-safe within RTOS syscall priority; forbidden in above-syscall
+ * CM3+ ISRs). Task-context delay (FreeRTOS: scheduler must run). */
 uint32_t keel_tick_ms(void);
 void keel_delay_ms(uint32_t ms);
 /* Wrap-safe bounded polling: true once timeout_ms elapsed since start_ms. */
