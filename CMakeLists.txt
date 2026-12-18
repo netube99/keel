@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 set(KEEL_BOARD "" CACHE STRING "Board under bsp/boards/ (empty = host tests only)")
 set(KEEL_TARGET "" CACHE STRING "Firmware target under targets/")
+set(KEEL_TARGET_SLOT "" CACHE STRING "Optional flash slot override (e.g. BOOT, APP_A, APP_B)")
 set(KEEL_SANITIZER "none" CACHE STRING "Host sanitizer mode: none, asan, or tsan")
 option(KEEL_HOST_FREERTOS "Include FreeRTOS POSIX port in host test builds" OFF)
 
@@ -23,6 +24,7 @@ endif()
 
 # --- Firmware target declaration (loaded before warnings so stack limit is known) ---
 set(KEEL_TARGET_VERSION "")
+set(_keel_cli_slot "${KEEL_TARGET_SLOT}")
 set(KEEL_TARGET_SLOT "")
 set(KEEL_TARGET_RUNTIME "baremetal")
 set(KEEL_TARGET_DIAG "uart")
@@ -48,6 +50,9 @@ if(NOT "${KEEL_BOARD}" STREQUAL "")
         message(FATAL_ERROR "Unknown KEEL_TARGET='${KEEL_TARGET}'. Expected ${KEEL_TARGET_DIR}/target.cmake")
     endif()
     include("${KEEL_TARGET_DIR}/target.cmake")
+    if(NOT "${_keel_cli_slot}" STREQUAL "")
+        set(KEEL_TARGET_SLOT "${_keel_cli_slot}")
+    endif()
 
     if(NOT KEEL_TARGET_RUNTIME STREQUAL "baremetal" AND NOT KEEL_TARGET_RUNTIME STREQUAL "freertos")
         message(FATAL_ERROR "Unsupported KEEL_TARGET_RUNTIME='${KEEL_TARGET_RUNTIME}'.")

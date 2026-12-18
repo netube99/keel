@@ -447,8 +447,11 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
         tidy_dir = _prepare_tidy_db(preset.binary_dir)
         compiler = _cross_compiler(preset)
         extra_args = _tidy_bridge(compiler) if compiler else []
-        dedup = (compiler or "host", _preset_cache(preset, "KEEL_BOARD"),
-                 _preset_cache(preset, "KEEL_TARGET"), _preset_cache(preset, "KEEL_HOST_FREERTOS", "OFF"))
+        cache_sig = tuple(sorted(
+            (k, str(v)) for k, v in preset.cache.items()
+            if k not in ("CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE", "KEEL_SANITIZER")
+        ))
+        dedup = (compiler or "host", cache_sig)
         for c_file in _c_files_from_db(cc_db):
             key = (*dedup, c_file)
             if key not in seen:
@@ -476,7 +479,7 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
     return 0
 
 # --- stack / hooks
-def run_stack(preset_name: str | None, top_n: int) -> int:
+def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False) -> int:
     search_root, by_subdir = ROOT / "build", True
     if preset_name is not None:
         presets = {preset.name: preset for preset in discover_presets()}
@@ -492,7 +495,7 @@ def run_stack(preset_name: str | None, top_n: int) -> int:
     if not su_files:
         print(f"No .su stack-usage files found under {search_root}. Build a GCC preset first.")
         return 0
-    grouped: dict[str, list[tuple[int, str, str]]] = {}
+    grouped: dict[str, set[tuple[int, str, str]]] = {}
     for su_path in su_files:
         rel_parts = su_path.relative_to(search_root).parts
         group = rel_parts[0] if by_subdir and len(rel_parts) > 1 else search_root.name
@@ -500,7 +503,13 @@ def run_stack(preset_name: str | None, top_n: int) -> int:
             match = SU_LINE_RE.match(line.strip())
             if match:
                 src, lineno, _col, func, size, kind = match.groups()
-                grouped.setdefault(group, []).append((int(size), kind, f"{Path(src).name}:{lineno} {func}"))
+                if not include_tests:
+                    try:
+                        if Path(src).resolve().relative_to(ROOT).parts[0] == "tests":
+                            continue
+                    except ValueError:
+                        pass
+                grouped.setdefault(group, set()).add((int(size), kind, f"{Path(src).name}:{lineno} {func}"))
     limit = max(1, top_n)
     for group in sorted(grouped):
         records = sorted(grouped[group], key=lambda record: (-record[0], record[2]))
@@ -529,6 +538,7 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
         return rc
     presets = discover_presets()
     eligible: list[Preset] = []
+    skipped: list[str] = []
     for preset in presets:
         reason = skip_reason(preset)
         if reason is None:
@@ -537,6 +547,7 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
             print(f"[ci] ERROR (strict): {preset.name} skipped: {reason}", file=sys.stderr)
             return 1
         else:
+            skipped.append(preset.name)
             print(f"[ci] SKIP {preset.name}: {reason}")
     if strict and not presets:
         print("[ci] ERROR (strict): no configure presets found", file=sys.stderr)
@@ -554,7 +565,11 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
         rc = subprocess.run(ctest_cmd, cwd=ROOT).returncode
         if rc != 0:
             return rc
-    return run_lint(werror=True, jobs=jobs)
+    rc = run_lint(werror=True, jobs=jobs)
+    if skipped:
+        print(f"[ci] WARN: {len(skipped)}/{len(presets)} presets skipped ({', '.join(skipped)}); "
+              "run with --strict in CI", file=sys.stderr)
+    return rc
 
 def run_all() -> int:
     rc = run_format(check_only=True)
@@ -584,6 +599,7 @@ def main() -> int:
     p_stack = sub.add_parser("stack", help="Report top-N stack usage from GCC .su files")
     p_stack.add_argument("--preset", default=None, help="CMake preset to scan")
     p_stack.add_argument("--top", type=int, default=10, help="Functions shown per preset")
+    p_stack.add_argument("--include-tests", action="store_true", help="Include tests/ functions")
     sub.add_parser("install-hooks", help="Install git pre-commit hook")
     args = parser.parse_args()
     dispatch = {
@@ -592,7 +608,7 @@ def main() -> int:
         "lint": lambda: run_lint(args.preset, not args.no_werror, args.jobs),
         "all": run_all,
         "ci": lambda: run_ci(args.strict, args.jobs),
-        "stack": lambda: run_stack(args.preset, args.top),
+        "stack": lambda: run_stack(args.preset, args.top, args.include_tests),
         "install-hooks": install_hooks,
     }
     return dispatch[args.command]()
