@@ -313,7 +313,7 @@ def run_arch(upstream: bool = False) -> int:
                 rel = (Path(dirpath) / filename).relative_to(ROOT).as_posix()
                 parts = rel.split("/")
                 if (any("demo_" in part for part in parts) or _infra_bucket(rel) is not None
-                        or rel in ("tools/pre-commit", "bsp/AGENTS.md")
+                        or rel in ("tools/pre-commit", "bsp/README.md", "drivers/README.md", "middleware/README.md")
                         or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")):
                     continue
                 product_set.add(rel)

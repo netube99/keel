@@ -113,6 +113,61 @@
           }
         }
       }
+    },
+    {
+      "name": "demo_f437_blinky",
+      "displayName": "AT-START-F437 baremetal blinky (full Flash)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_at_start_f437",
+        "KEEL_TARGET": "demo_blinky"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/at32f435_437_sdk"]
+          }
+        }
+      }
+    },
+    {
+      "name": "demo_f437_boot",
+      "displayName": "AT-START-F437 minimal boot slot (32 KB)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_at_start_f437",
+        "KEEL_TARGET": "demo_boot"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/at32f435_437_sdk"]
+          }
+        }
+      }
+    },
+    {
+      "name": "demo_f437_rtos",
+      "displayName": "AT-START-F437 FreeRTOS app slot (4000 KB, UART+RTT)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_at_start_f437",
+        "KEEL_TARGET": "demo_rtos"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": [
+              "third_party/at32f435_437_sdk",
+              "third_party/freertos_kernel",
+              "third_party/segger_rtt"
+            ]
+          }
+        }
+      }
     }
   ],
   "buildPresets": [
@@ -122,6 +177,9 @@
     { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
     { "name": "demo_l021_blinky", "configurePreset": "demo_l021_blinky" },
     { "name": "demo_l021_boot", "configurePreset": "demo_l021_boot" },
-    { "name": "demo_l021_rtos", "configurePreset": "demo_l021_rtos" }
+    { "name": "demo_l021_rtos", "configurePreset": "demo_l021_rtos" },
+    { "name": "demo_f437_blinky", "configurePreset": "demo_f437_blinky" },
+    { "name": "demo_f437_boot", "configurePreset": "demo_f437_boot" },
+    { "name": "demo_f437_rtos", "configurePreset": "demo_f437_rtos" }
   ]
 }

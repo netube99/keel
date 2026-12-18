@@ -33,13 +33,13 @@ Infrastructure bloat is treated as a build failure. `tools/check.py arch` enforc
 
 ## 3. Governance & Change Admission (阻断审计棘轮)
 
-- **Immutable Charter**: AI agents must **never** modify `AGENTS.md` or `bsp/AGENTS.md` unless explicitly instructed by the user, and must never enshrine module-level struct/macro details as constitutional invariants.
+- **Immutable Charter**: AI agents must **never** modify `AGENTS.md` or `bsp/README.md` unless explicitly instructed by the user, and must never enshrine module-level struct/macro details as constitutional invariants.
 - **Reproducible Defects & Tightened Contracts Only**: Modify infrastructure only to fix a reproducible compile/link error, UB, race/deadlock, arithmetic/buffer bug, or hardware fault. When a theoretical edge case arises (e.g., calling blocking RTOS APIs pre-scheduler), **tighten the contract or assert** instead of writing multi-mode compatibility glue. Concluding *"No blocking defects; keep current code as-is"* is preferred.
 - **Disposable `demo_*` References**: `demo_*` targets/boards exist solely to exercise CI cross-builds upstream; downstream products must be able to delete all `demo_*` paths (`git rm -r`) with zero infrastructure edits.
 
 ## 4. Authoritative References & Verification
 
 - Architecture, concurrency & memory layout: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- BSP, MCU, RTOS & `.ld.S` porting rules: [bsp/AGENTS.md](bsp/AGENTS.md)
+- BSP, MCU, RTOS & `.ld.S` porting rules: [bsp/README.md](bsp/README.md)
 - ISO C17 & BARR-C:2018 coding rules: [docs/CODING_STYLE.md](docs/CODING_STYLE.md)
 - **Mandatory pre-completion gate**: `python3 tools/check.py ci` (fast inner loop: `python3 tools/check.py arch` or `python3 tools/check.py lint --preset <name>`).

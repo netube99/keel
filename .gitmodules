@@ -8,3 +8,7 @@
 [submodule "third_party/segger_rtt"]
 	path = third_party/segger_rtt
 	url = https://github.com/SEGGERMicro/RTT.git
+[submodule "third_party/at32f435_437_sdk"]
+	path = third_party/at32f435_437_sdk
+	url = https://github.com/ArteryTek/AT32F435_437_Firmware_Library.git
+	update = none

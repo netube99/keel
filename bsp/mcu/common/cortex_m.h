@@ -19,9 +19,9 @@ void cortex_m_systick_advance(uint32_t delta_ms);
 /**
  * @brief Validate the target vector table and atomically launch the image.
  *
- * Masks IRQs, stops SysTick, clears NVIC state on ARMv6-M, relocates VTOR, resets
- * CONTROL to privileged MSP, restores reset PRIMASK state, then switches MSP and branches
- * without returning. Requires VTOR-capable Cortex-M (AT32L021 implements VTOR).
+ * Masks IRQs, stops SysTick, clears NVIC and (on CM3+) fault-enable/BASEPRI/FPU state,
+ * relocates VTOR, resets CONTROL to privileged MSP, restores reset PRIMASK state, then
+ * switches MSP and branches without returning. Requires VTOR-capable Cortex-M.
  */
 KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr);
 
