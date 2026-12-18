@@ -14,8 +14,8 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Fetch opt-in AT32L021 demo SDK for reference board verification
-        run: git submodule update --init --checkout third_party/at32l021_sdk
+      - name: Fetch opt-in demo MCU SDKs for reference board verification
+        run: git submodule update --init --checkout third_party/at32l021_sdk third_party/at32f435_437_sdk
 
       - name: Install toolchain and static analysis tools
         run: |
