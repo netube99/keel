@@ -38,9 +38,12 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
     SysTick->VAL = 0u;
     SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
 
-    /* ARMv6-M: a single NVIC register word covers every implemented interrupt */
-    NVIC->ICER[0] = 0xFFFFFFFFu;
-    NVIC->ICPR[0] = 0xFFFFFFFFu;
+    /* Disable and clear all implemented NVIC interrupts (RAZ/WI for unimplemented bits). */
+    for (size_t i = 0u; i < KEEL_ARRAY_SIZE(NVIC->ICER); i++)
+    {
+        NVIC->ICER[i] = 0xFFFFFFFFu;
+        NVIC->ICPR[i] = 0xFFFFFFFFu;
+    }
 
     /* AT32L021 implements VTOR; the target image relocates it to its own slot */
     SCB->VTOR = vector_addr;
