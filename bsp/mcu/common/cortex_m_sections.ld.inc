@@ -10,6 +10,9 @@ PHDRS
 {
   text PT_LOAD FLAGS(5); /* R | X */
   data PT_LOAD FLAGS(6); /* R | W */
+#ifdef KEEL_LD_EXTRA_PHDRS_INC
+#include KEEL_LD_EXTRA_PHDRS_INC
+#endif
 }
 
 SECTIONS
