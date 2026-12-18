@@ -105,6 +105,9 @@ SECTIONS
     _sdata = .;
     *(.data)
     *(.data*)
+    . = ALIGN(4);
+    *(.ramfunc)
+    *(.ramfunc*)
     /* Anchor word keeps the data PT_LOAD non-empty even when boot has no initialized data. */
     LONG(0)
     . = ALIGN(32);
@@ -124,6 +127,9 @@ SECTIONS
     PROVIDE(end = .);
     PROVIDE(_end = .);
   } >RAM :data
+#ifdef KEEL_LD_EXTRA_SECTIONS_INC
+#include KEEL_LD_EXTRA_SECTIONS_INC
+#endif
   /* Fault blackbox pinned at the top of physical SRAM; identical across boot/app slots. */
   .ram_fault (NOLOAD) :
   {

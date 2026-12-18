@@ -7,6 +7,7 @@ Checks: >
   -bugprone-reserved-identifier,
   clang-analyzer-*,
   -clang-analyzer-core.FixedAddressDereference,
+  -clang-analyzer-optin.core.FixedAddressDereference,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   cert-dcl16-c,
   cert-dcl37-c,

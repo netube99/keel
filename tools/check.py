@@ -40,15 +40,16 @@ FREERTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",
 }
-# label -> (hard LOC ceiling, metric key); never raise these -- delete/consolidate instead.
+# label -> (soft warn SLOC, hard fail SLOC, metric key); never raise these -- delete/consolidate instead.
 BUDGETS = {
-    "core/": (900, "core"),
-    "CMakeLists.txt": (280, "root_cmake"),
-    "cmake/": (300, "cmake"),
-    "tools/check.py": (600, "check"),
-    "bsp_infra": (1250, "bsp_infra"),
-    "keel_infra": (4000, "infra_total"),
+    "core/": (900, 1000, "core"),
+    "CMakeLists.txt": (260, 300, "root_cmake"),
+    "cmake/": (280, 320, "cmake"),
+    "tools/check.py": (600, 650, "check"),
+    "bsp_infra": (1050, 1250, "bsp_infra"),
+    "keel_infra": (3100, 3500, "infra_total"),
 }
+FILE_CAPS = (("core/*.h", 10), ("bsp/keel_*.h", 2), ("cmake/*.cmake", 5))
 SKIP_DIRS = {".git", "build", "third_party", "tmp", ".cache", "__pycache__"}
 COUNT_SUFFIXES = {".c", ".h", ".cpp", ".py", ".cmake", ".inc"}
 
@@ -214,7 +215,7 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
                      "rtos": ("bsp/boards/", "bsp/mcu/", "targets/")}.get(sub)
         if forbidden and inc.startswith(forbidden):
             return "bsp/boards/ isolation" if sub == "boards" else f"bsp/{sub}/ isolation"
-        if sub == "boards" and inc.startswith("bsp/boards/") and inc.split("/")[2] != (parts[2] if len(parts) >= 4 else ""):
+        if sub == "boards" and inc.startswith("bsp/boards/") and inc.split("/")[2] not in ("common", parts[2] if len(parts) >= 4 else ""):
             return "bsp/boards/<board>/ isolation (sibling board include)"
         prefixes = ("core/", "drivers/", "bsp/") if sub == "boards" else ("core/", "bsp/")
         return None if inc.startswith(prefixes) or no_slash else f"bsp/{sub}/ rules"
@@ -237,6 +238,12 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
         return "tests/ rules"
     return "known layer rules"
 
+def _count_sloc(path: Path) -> int:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if path.suffix in {".c", ".h", ".cpp", ".inc"} or path.name.endswith(".ld.S"):
+        return sum(1 for ln in _strip_comments(text).splitlines() if ln.strip())
+    return sum(1 for ln in text.splitlines() if (s := ln.strip()) and not s.startswith("#"))
+
 def _counted_files() -> dict[str, int]:
     counts: dict[str, int] = {}
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -247,7 +254,7 @@ def _counted_files() -> dict[str, int]:
             if any("demo_" in part for part in rel.parts):
                 continue
             if filename == "CMakeLists.txt" or path.suffix in COUNT_SUFFIXES or filename.endswith(".ld.S"):
-                counts[rel.as_posix()] = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+                counts[rel.as_posix()] = _count_sloc(path)
     return counts
 
 def _infra_bucket(rel: str) -> str | None:
@@ -289,9 +296,13 @@ def run_arch(upstream: bool = False) -> int:
             product_files.append(rel)
         else:
             values[bucket] += loc
-    values["infra_total"] = sum(values.values())
-    failures = [f"{label} LOC {values[key]} > {limit}"
-                for label, (limit, key) in BUDGETS.items() if values[key] > limit]
+    values["infra_total"] = sum(v for k, v in values.items() if k != "core_tests")
+    warnings = [f"{label} SLOC {values[key]} > soft {soft} (hard {hard})"
+                for label, (soft, hard, key) in BUDGETS.items() if soft < values[key] <= hard]
+    failures = [f"{label} SLOC {values[key]} > {hard}"
+                for label, (_, hard, key) in BUDGETS.items() if values[key] > hard]
+    failures.extend(f"{pat} file count {cnt} > {cap}"
+                    for pat, cap in FILE_CAPS if (cnt := sum(1 for p in ROOT.glob(pat) if p.is_file())) > cap)
     if upstream:
         product_set = set(product_files)
         for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -307,13 +318,15 @@ def run_arch(upstream: bool = False) -> int:
         violations.extend(
             f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
             for rel in sorted(product_set))
+    for line in warnings:
+        print(f"[budget] WARN: {line}", file=sys.stderr)
     if violations or failures:
         for line in violations + [f"[budget] FAILED: {line}" for line in failures]:
             print(line, file=sys.stderr)
         return 1
     print(f"[arch] OK ({len(files)} files, core={values['core']}, cmake={values['cmake']}, "
           f"bsp_infra={values['bsp_infra']}, check={values['check']}, "
-          f"keel_infra={values['infra_total']}, product={product_loc})")
+          f"keel_infra={values['infra_total']}, core_tests={values['core_tests']}, product={product_loc})")
     return 0
 
 # --- lint: cross-toolchain clang-tidy

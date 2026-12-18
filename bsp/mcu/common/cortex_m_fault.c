@@ -40,8 +40,10 @@ KEEL_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit insid
 
 static fault_record_t g_fault_rec KEEL_USED KEEL_SECTION(".ram_fault");
 
-void cortex_m_hardfault_save(const uint32_t *frame);
-void cortex_m_nmi_save(const uint32_t *frame);
+KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_EXCEPTION == 1u, "HardFault asm expects 1");
+KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_NMI == 2u, "NMI asm expects 2");
+
+void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type);
 
 KEEL_WEAK void keel_bsp_fault_emergency_hook(void)
 {
@@ -79,7 +81,7 @@ static uint32_t fault_active_sp(void)
     return ((__get_CONTROL() & 2u) != 0u) ? __get_PSP() : __get_MSP();
 }
 
-KEEL_USED void cortex_m_nmi_save(const uint32_t *frame)
+KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type)
 {
     uintptr_t addr = (uintptr_t)frame;
     uint32_t pc = 0u;
@@ -96,8 +98,7 @@ KEEL_USED void cortex_m_nmi_save(const uint32_t *frame)
         pc = frame[6];
         psr = frame[7];
     }
-    fault_record_store((uint32_t)KEEL_BSP_FAULT_NMI, pc, lr, psr, (uint32_t)addr, 0u,
-                       (int32_t)KEEL_ERR_FAIL);
+    fault_record_store(fault_type, pc, lr, psr, (uint32_t)addr, 0u, (int32_t)KEEL_ERR_FAIL);
     fault_reset_forever();
 }
 
@@ -111,29 +112,8 @@ __attribute__((naked)) void NMI_Handler(void)
                    "mrs  r0, psp\n"
                    "b    2f\n"
                    "1:   mrs  r0, msp\n"
-                   "2:   b    cortex_m_nmi_save\n");
-}
-
-KEEL_USED void cortex_m_hardfault_save(const uint32_t *frame)
-{
-    uintptr_t addr = (uintptr_t)frame;
-    uint32_t pc = 0u;
-    uint32_t lr = 0u;
-    uint32_t psr = 0u;
-
-    __disable_irq();
-    keel_bsp_fault_emergency_hook();
-    /* Only trust an exception frame that is 4-byte aligned inside usable SRAM. */
-    if ((addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
-        (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u))
-    {
-        lr = frame[5];
-        pc = frame[6];
-        psr = frame[7];
-    }
-    fault_record_store((uint32_t)KEEL_BSP_FAULT_EXCEPTION, pc, lr, psr, (uint32_t)addr, 0u,
-                       (int32_t)KEEL_ERR_FAIL);
-    fault_reset_forever();
+                   "2:   movs r1, #2\n"
+                   "b    cortex_m_exc_save\n");
 }
 
 /* Reason: Cortex-M exception vector; reset MSP only when it left [sstack+256, estack] so an
@@ -156,7 +136,8 @@ __attribute__((naked)) void HardFault_Handler(void)
                    "bls  4f\n"
                    "3:   ldr  r2, =_estack\n"
                    "msr  msp, r2\n"
-                   "4:   b    cortex_m_hardfault_save\n");
+                   "4:   movs r1, #1\n"
+                   "b    cortex_m_exc_save\n");
 }
 
 static bool fault_read_impl(keel_bsp_fault_info_t *out_info, bool clear_record)

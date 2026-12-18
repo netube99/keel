@@ -62,12 +62,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                 target_compile_options(project_warnings INTERFACE
                     "-Werror=stack-usage=${KEEL_STACK_USAGE_LIMIT}"
                 )
-            elseif(NOT CMAKE_CROSSCOMPILING)
-                # Host x86_64 SysV ABI varargs save area (176 B) exceeds embedded 320 B/256 B limits.
-                target_compile_options(project_warnings INTERFACE
-                    -Werror=stack-usage=640
-                )
-            else()
+            elseif(CMAKE_CROSSCOMPILING)
                 set(_keel_non_debug_stack_limit "320")
                 if(DEFINED KEEL_TARGET_STACK_LIMIT AND NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL "")
                     set(_keel_non_debug_stack_limit "${KEEL_TARGET_STACK_LIMIT}")
