@@ -178,6 +178,12 @@ static void test_ringbuf(void)
     TEST_ASSERT((keel_ringbuf_read(&rb, out, 5u) == 5u) && (memcmp(out, msg, 5u) == 0));
     TEST_ASSERT((keel_ringbuf_pop(&rb, &byte) == KEEL_OK) && (byte == 0xEEu));
     TEST_ASSERT((keel_ringbuf_avail(&rb) == 0u) && (keel_ringbuf_free(&rb) == 8u));
+    TEST_ASSERT((keel_ringbuf_write(&rb, msg, 0u) == 0u) &&
+                (keel_ringbuf_read(&rb, out, 0u) == 0u));
+    TEST_ASSERT(keel_ringbuf_write(&rb, msg, 5u) == 5u);
+    TEST_ASSERT(keel_ringbuf_read(&rb, out, 5u) == 5u);
+    TEST_ASSERT(keel_ringbuf_write(&rb, msg, 5u) == 5u);
+    TEST_ASSERT((keel_ringbuf_read(&rb, out, 5u) == 5u) && (memcmp(out, msg, 5u) == 0));
     keel_ringbuf_clear(&rb);
     TEST_ASSERT((rb.head == 0u) && (rb.tail == 0u) && (keel_ringbuf_avail(&rb) == 0u) &&
                 (keel_ringbuf_free(&rb) == 8u));

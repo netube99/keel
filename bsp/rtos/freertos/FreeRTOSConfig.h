@@ -16,9 +16,15 @@
 
 /* clang-format off */
 /* Reason: FreeRTOS kernel configuration macros */
+#ifndef configUSE_PREEMPTION
 #define configUSE_PREEMPTION                    1
+#endif
+#ifndef configUSE_PORT_OPTIMISED_TASK_SELECTION
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
+#endif
+#ifndef configUSE_IDLE_HOOK
 #define configUSE_IDLE_HOOK                     0
+#endif
 #ifndef configUSE_TICK_HOOK
 #define configUSE_TICK_HOOK                     1
 #endif
@@ -31,13 +37,25 @@
 #ifndef configMAX_PRIORITIES
 #define configMAX_PRIORITIES                    6
 #endif
+#ifndef configMAX_TASK_NAME_LEN
 #define configMAX_TASK_NAME_LEN                 16
+#endif
 #define configTICK_TYPE_WIDTH_IN_BITS           TICK_TYPE_WIDTH_32_BITS
+#ifndef configIDLE_SHOULD_YIELD
 #define configIDLE_SHOULD_YIELD                 1
+#endif
+#ifndef configUSE_MUTEXES
 #define configUSE_MUTEXES                       1
+#endif
+#ifndef configUSE_RECURSIVE_MUTEXES
 #define configUSE_RECURSIVE_MUTEXES             0
+#endif
+#ifndef configUSE_COUNTING_SEMAPHORES
 #define configUSE_COUNTING_SEMAPHORES           1
+#endif
+#ifndef configQUEUE_REGISTRY_SIZE
 #define configQUEUE_REGISTRY_SIZE               0
+#endif
 
 /* Compile-time static allocation only (zero dynamic heap) */
 #define configSUPPORT_STATIC_ALLOCATION         1
@@ -48,14 +66,28 @@
 #define configUSE_TIMERS                        0
 #endif
 
+#ifndef INCLUDE_vTaskPrioritySet
 #define INCLUDE_vTaskPrioritySet                0
+#endif
+#ifndef INCLUDE_uxTaskPriorityGet
 #define INCLUDE_uxTaskPriorityGet               0
+#endif
+#ifndef INCLUDE_vTaskDelete
 #define INCLUDE_vTaskDelete                     1
+#endif
+#ifndef INCLUDE_vTaskSuspend
 #define INCLUDE_vTaskSuspend                    1
+#endif
+#ifndef INCLUDE_vTaskDelayUntil
 #define INCLUDE_vTaskDelayUntil                 1
+#endif
+#ifndef INCLUDE_vTaskDelay
 #define INCLUDE_vTaskDelay                      1
+#endif
 #define INCLUDE_xTaskGetSchedulerState          1
+#ifndef INCLUDE_uxTaskGetStackHighWaterMark
 #define INCLUDE_uxTaskGetStackHighWaterMark     1
+#endif
 
 #if defined(KEEL_FREERTOS_PORT_POSIX)
 #ifndef configCPU_CLOCK_HZ

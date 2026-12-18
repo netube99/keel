@@ -135,47 +135,59 @@ void keel_ringbuf_read_consume(keel_ringbuf_t *rb, size_t len)
 }
 size_t keel_ringbuf_write(keel_ringbuf_t *rb, const uint8_t *data, size_t len)
 {
-    size_t total = 0u;
+    size_t cap = 0u;
+    size_t head = 0u;
+    size_t to_write = 0u;
+    size_t idx = 0u;
+    size_t first = 0u;
     KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (data != NULL));
-    while (total < len)
+    cap = rb->mask + 1u;
+    head = rb->head;
+    to_write = cap - rb_used(head, KEEL_ATOMIC_LOAD_ACQ(&rb->tail));
+    if (to_write > len)
     {
-        uint8_t *dst = NULL;
-        size_t n = keel_ringbuf_write_span(rb, &dst);
-        if (n > (len - total))
-        {
-            n = len - total;
-        }
-        if (n == 0u)
-        {
-            break;
-        }
-        KEEL_ASSERT(dst != NULL);
-        (void)memcpy(dst, &data[total], n);
-        keel_ringbuf_write_commit(rb, n);
-        total += n;
+        to_write = len;
     }
-    return total;
+    if (to_write == 0u)
+    {
+        return 0u;
+    }
+    idx = head & rb->mask;
+    first = rb_chunk(idx, cap, to_write);
+    (void)memcpy(&rb->buf[idx], data, first);
+    if (to_write > first)
+    {
+        (void)memcpy(&rb->buf[0], &data[first], to_write - first);
+    }
+    KEEL_ATOMIC_STORE_REL(&rb->head, head + to_write);
+    return to_write;
 }
 size_t keel_ringbuf_read(keel_ringbuf_t *rb, uint8_t *out_data, size_t len)
 {
-    size_t total = 0u;
+    size_t cap = 0u;
+    size_t tail = 0u;
+    size_t to_read = 0u;
+    size_t idx = 0u;
+    size_t first = 0u;
     KEEL_ASSERT((rb != NULL) && (rb->buf != NULL) && (out_data != NULL));
-    while (total < len)
+    cap = rb->mask + 1u;
+    tail = rb->tail;
+    to_read = rb_used(KEEL_ATOMIC_LOAD_ACQ(&rb->head), tail);
+    if (to_read > len)
     {
-        const uint8_t *src = NULL;
-        size_t n = keel_ringbuf_read_span(rb, &src);
-        if (n > (len - total))
-        {
-            n = len - total;
-        }
-        if (n == 0u)
-        {
-            break;
-        }
-        KEEL_ASSERT(src != NULL);
-        (void)memcpy(&out_data[total], src, n);
-        keel_ringbuf_read_consume(rb, n);
-        total += n;
+        to_read = len;
     }
-    return total;
+    if (to_read == 0u)
+    {
+        return 0u;
+    }
+    idx = tail & rb->mask;
+    first = rb_chunk(idx, cap, to_read);
+    (void)memcpy(out_data, &rb->buf[idx], first);
+    if (to_read > first)
+    {
+        (void)memcpy(&out_data[first], &rb->buf[0], to_read - first);
+    }
+    KEEL_ATOMIC_STORE_REL(&rb->tail, tail + to_read);
+    return to_read;
 }

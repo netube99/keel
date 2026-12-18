@@ -55,8 +55,11 @@ target_include_directories(freertos_kernel
     SYSTEM PUBLIC ${FREERTOS_SRC_DIR}/include ${FREERTOS_PORT_INC}
     PUBLIC ${CMAKE_CURRENT_LIST_DIR}
 )
-# Expose ONLY board cfg/freertos/ so callers see freertos_port_cfg.h without leaking the board root.
-if(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
+# Expose ONLY cfg/freertos/ so callers see freertos_port_cfg.h without leaking the board root.
+if(DEFINED KEEL_FREERTOS_CFG_DIR AND NOT "${KEEL_FREERTOS_CFG_DIR}" STREQUAL ""
+   AND EXISTS "${KEEL_FREERTOS_CFG_DIR}")
+    target_include_directories(freertos_kernel PUBLIC "${KEEL_FREERTOS_CFG_DIR}")
+elseif(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
     target_include_directories(freertos_kernel PUBLIC ${KEEL_BOARD_DIR}/cfg/freertos)
 endif()
 target_link_libraries(freertos_kernel PUBLIC ${FREERTOS_PORT_LIBS} keel_core)
