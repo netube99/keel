@@ -116,9 +116,7 @@ static void test_basics(void)
     TEST_ASSERT((strlen(fw->git_hash) > 0u) && (strlen(fw->git_hash) < sizeof(fw->git_hash)));
     TEST_ASSERT((strlen(fw->build_type) > 0u) && (strlen(fw->build_type) < sizeof(fw->build_type)));
     TEST_ASSERT(((fw->git_dirty == 0u) || (fw->git_dirty == 1u)) && (fw->reserved == 0u));
-    TEST_ASSERT(
-        (fw->ver_major < 1000u) && (fw->ver_minor < 1000u) && (fw->ver_patch < 1000u) &&
-        (((uint32_t)fw->ver_major | (uint32_t)fw->ver_minor | (uint32_t)fw->ver_patch) != 0u));
+    TEST_ASSERT((fw->ver_major == 0u) && (fw->ver_minor == 0u) && (fw->ver_patch == 0u));
 }
 static void test_ringbuf(void)
 {

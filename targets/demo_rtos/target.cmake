@@ -1,5 +1,5 @@
 # FreeRTOS reference target: APP slot, static tasks/queue/mutex, ISR -> task ringbuf.
-set(KEEL_TARGET_VERSION "0.3.0")
+set(KEEL_TARGET_VERSION "0.1.0")
 set(KEEL_TARGET_SLOT "APP")
 set(KEEL_TARGET_RUNTIME "freertos")
 set(KEEL_TARGET_DIAG "both")

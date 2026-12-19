@@ -1,6 +1,6 @@
 # keel
 
-A minimal, disciplined **firmware code-organization skeleton and build-verification toolchain** for 32-bit embedded C17 projects — relying on CMake, compiler, and linker physics rather than vendor IDE lock-in or runtime framework bloat.
+An **MCU Firmware Skeleton & Build System** for 32-bit embedded C17 projects — relying on CMake, compiler, and linker physics rather than vendor IDE lock-in or runtime framework bloat.
 
 Governing rules: [AGENTS.md](AGENTS.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [bsp/README.md](bsp/README.md) · [docs/CODING_STYLE.md](docs/CODING_STYLE.md)
 
@@ -25,7 +25,7 @@ Governing rules: [AGENTS.md](AGENTS.md) · [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 ```bash
 # Clone (optional vendor MCU SDKs marked update=none in .gitmodules are skipped by default)
-git clone --recursive <repo-url>
+git clone --recursive https://github.com/netube99/keel.git
 
 # Optional: fetch reference MCU SDK(s) only when building demo hardware presets
 git submodule update --init --checkout third_party/at32l021_sdk third_party/at32f435_437_sdk
@@ -53,7 +53,9 @@ python3 tools/check.py install-hooks          # Install git pre-commit hook (for
 
 ## Starting a Real Product from `keel`
 
+> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** (e.g. a release tarball from `https://github.com/netube99/keel/releases` or `git clone --branch v0.1.0 --depth 1 https://github.com/netube99/keel.git`, then re-initialize your product repo) rather than tracking `main` loosely, so every product can trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
+
 1. **Add your board & MCU port**: Create `bsp/mcu/<mcu>/` and `bsp/boards/<board>/` (`board_memmap.h` + `board.ld.S`) following [bsp/README.md](bsp/README.md).
-2. **Create your firmware target(s)**: Add `targets/<app>/main.c` (owning `int main(void)`) and `targets/<app>/target.cmake` (declaring `baremetal` or `freertos` and required `drivers/` / `middleware/`), then add presets in `CMakePresets.json`. For multi-firmware products, add `targets/boot/` sharing the board's `board_memmap.h` slots.
+2. **Create your firmware target(s)**: Add `targets/<app>/main.c` (owning `int main(void)`) and `targets/<app>/target.cmake` (declaring `KEEL_TARGET_VERSION`, `baremetal` or `freertos`, and required `drivers/` / `middleware/`), then add presets in `CMakePresets.json`. For multi-firmware products, add `targets/boot/` sharing the board's `board_memmap.h` slots.
 3. **Remove upstream `demo_*` exemplars (optional)**: All `demo_*` targets, boards, MCUs, and presets are isolated upstream CI references — delete them cleanly (`git rm -r`) whenever your own product presets are in place.
 4. **Add product host unit tests (optional)**: Place product tests under `tests/product/` with a `CMakeLists.txt` using `keel_add_host_test(NAME [FREERTOS] SRCS ... DRIVERS ... MIDDLEWARE ... LIBS ...)`; `tests/CMakeLists.txt` includes it automatically, and `tools/check.py arch` never caps product SLOC.
