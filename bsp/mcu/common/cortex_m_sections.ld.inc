@@ -93,14 +93,14 @@ SECTIONS
     . = . + _Min_Stack_Size;
     . = ALIGN(8);
     _estack = .;
-  } >RAM
+  } >RAM :NONE
   .noinit (NOLOAD) :
   {
     . = ALIGN(4);
     *(.noinit)
     *(.noinit*)
     . = ALIGN(4);
-  } >RAM :data
+  } >RAM :NONE
   _sidata = LOADADDR(.data);
   .data :
   {
@@ -129,7 +129,8 @@ SECTIONS
     __bss_end__ = _ebss;
     PROVIDE(end = .);
     PROVIDE(_end = .);
-  } >RAM :data
+  } >RAM :NONE
+/* Extra board/vendor sections: bind (NOLOAD) sections to :NONE so they do not inherit .data Flash LMA. */
 #ifdef KEEL_LD_EXTRA_SECTIONS_INC
 #include KEEL_LD_EXTRA_SECTIONS_INC
 #endif
@@ -142,7 +143,7 @@ SECTIONS
     KEEP(*(.ram_fault*))
     . = ALIGN(4);
     _eram_fault = .;
-  } >RAM_FAULT
+  } >RAM_FAULT :NONE
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }
 
