@@ -20,7 +20,7 @@ function(keel_preprocess_ld OUT_VAR SRC)
         COMMAND "${CMAKE_C_COMPILER}" -E -P -x c ${_defs} ${_incs}
                 -MD -MF "${_dep}" -MT "${_out}" -o "${_out}" "${SRC}"
         DEPFILE "${_dep}"
-        DEPENDS "${SRC}" ${KEEL_BOARD_LD_DEPS}
+        DEPENDS "${SRC}"
         COMMENT "Preprocessing linker script ${_base}.ld.S"
         VERBATIM
     )

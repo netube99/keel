@@ -4,12 +4,10 @@ if(NOT EXISTS "${FREERTOS_SRC_DIR}/tasks.c")
     message(FATAL_ERROR "FreeRTOS-Kernel not found at ${FREERTOS_SRC_DIR}")
 endif()
 
-if(NOT DEFINED FREERTOS_PORT_LIBS)
-    set(FREERTOS_PORT_LIBS "")
-endif()
+set(FREERTOS_PORT_LIBS "")
 
-# Built-in ports compiled by active presets (ARM_CM0 firmware, POSIX host tests).
-# A new MCU/RTOS port arrives together with a real board preset (AGENTS §2.6).
+# Built-in ports compiled by active presets (ARM_CM0, ARM_CM4F firmware; POSIX host tests).
+# Downstream products add new MCU/ISA port branches directly here.
 if(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0/port.c
@@ -17,6 +15,12 @@ if(KEEL_FREERTOS_PORT STREQUAL "ARM_CM0")
     )
     set(FREERTOS_PORT_INC ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM0)
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM0=1)
+elseif(KEEL_FREERTOS_PORT STREQUAL "ARM_CM4F")
+    set(FREERTOS_PORT_SRCS
+        ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F/port.c
+    )
+    set(FREERTOS_PORT_INC ${FREERTOS_SRC_DIR}/portable/GCC/ARM_CM4F)
+    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_ARM_CM4F=1)
 elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     set(FREERTOS_PORT_SRCS
         ${FREERTOS_SRC_DIR}/portable/ThirdParty/GCC/Posix/port.c
@@ -28,14 +32,10 @@ elseif(KEEL_FREERTOS_PORT STREQUAL "POSIX")
     )
     set(FREERTOS_PORT_LIBS pthread)
     set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_POSIX=1)
-elseif(DEFINED KEEL_FREERTOS_PORT_SRCS AND DEFINED KEEL_FREERTOS_PORT_INC)
-    set(FREERTOS_PORT_SRCS ${KEEL_FREERTOS_PORT_SRCS})
-    set(FREERTOS_PORT_INC ${KEEL_FREERTOS_PORT_INC})
-    set(FREERTOS_PORT_DEF KEEL_FREERTOS_PORT_CUSTOM=1)
 else()
     message(FATAL_ERROR
         "Unsupported KEEL_FREERTOS_PORT='${KEEL_FREERTOS_PORT}'. "
-        "Use ARM_CM0, POSIX, or define KEEL_FREERTOS_PORT_SRCS and KEEL_FREERTOS_PORT_INC."
+        "Supported upstream ports: ARM_CM0, ARM_CM4F, POSIX (add custom ports here downstream)."
     )
 endif()
 
@@ -56,10 +56,7 @@ target_include_directories(freertos_kernel
     PUBLIC ${CMAKE_CURRENT_LIST_DIR}
 )
 # Expose ONLY cfg/freertos/ so callers see freertos_port_cfg.h without leaking the board root.
-if(DEFINED KEEL_FREERTOS_CFG_DIR AND NOT "${KEEL_FREERTOS_CFG_DIR}" STREQUAL ""
-   AND EXISTS "${KEEL_FREERTOS_CFG_DIR}")
-    target_include_directories(freertos_kernel PUBLIC "${KEEL_FREERTOS_CFG_DIR}")
-elseif(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
+if(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
     target_include_directories(freertos_kernel PUBLIC ${KEEL_BOARD_DIR}/cfg/freertos)
 endif()
 target_link_libraries(freertos_kernel PUBLIC ${FREERTOS_PORT_LIBS} keel_core)

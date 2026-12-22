@@ -2,7 +2,7 @@
 
 - **Scope & Include Boundary**: 32-bit flat-address-space ISO C17 primitives (`types`, `err`, `assert`, `port`, lock-free SPSC `ringbuf`, 32-bit `log`, `crc`, `reset`, `fw_info`). `#include` only C17 freestanding headers, `core/*`, and generated `fw_meta_gen.h` — never `bsp/`, RTOS, vendor SDKs, or ISA-specific logic.
 - **Link-Time Port Contract**: `core/port.h` (5 IRQ/tick primitives) and `core/assert.h` (`keel_assert_fail`) are declared here and strong-defined by `bsp/` (or `tests/keel/host_port.c` on host) — no weak defaults, no runtime registration.
-- **Runtime & ABI Invariants**: Zero heap, zero recursion, no 64-bit software division on hot paths, identical C17/C++17 struct ABI. `core/*` SLOC and header-count budgets are enforced by `tools/check.py arch`.
+- **Runtime & ABI Invariants**: Zero heap, zero recursion, no 64-bit software division on hot paths, identical C17/C++17 struct ABI. Upstream `core/*` SLOC and header-count budgets are enforced by `tools/check.py arch --upstream`.
 
 ## Orthogonal Versioning & `.fw_info` Identity Card
 

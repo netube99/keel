@@ -73,9 +73,3 @@ void vApplicationStackOverflowHook(TaskHandle_t task,
     keel_bsp_fatal(KEEL_ERR_NO_MEM);
 }
 #endif
-
-/* Reason: FreeRTOS tick hook ABI name; targets override with a strong symbol (e.g. demo_rtos) */
-/* NOLINTNEXTLINE(readability-identifier-naming) */
-KEEL_WEAK void vApplicationTickHook(void)
-{
-}

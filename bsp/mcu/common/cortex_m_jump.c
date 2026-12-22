@@ -9,7 +9,7 @@
 /* Reason: linker script SRAM boundary symbols */
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
 extern uint8_t _sram_start[];
-extern uint8_t _sram_fault[];
+extern uint8_t _sram_end[];
 /* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
 
 KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
@@ -25,7 +25,7 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
     }
     if (((vector_addr & 3u) != 0u) || ((initial_sp & 7u) != 0u) ||
         (initial_sp <= (uint32_t)(uintptr_t)_sram_start) ||
-        (initial_sp > (uint32_t)(uintptr_t)_sram_fault) || ((reset_handler & 1u) == 0u))
+        (initial_sp > (uint32_t)(uintptr_t)_sram_end) || ((reset_handler & 1u) == 0u))
     {
         keel_bsp_fatal(KEEL_ERR_FAIL);
     }

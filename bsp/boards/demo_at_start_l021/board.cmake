@@ -18,10 +18,6 @@ set(KEEL_BOARD_LD_INCLUDES
     "${KEEL_BOARD_DIR}"
     "${KEEL_CORTEX_M_COMMON_DIR}"
 )
-set(KEEL_BOARD_LD_DEPS
-    "${KEEL_BOARD_DIR}/board_memmap.h"
-    "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_sections.ld.inc"
-)
 
 set(BOARD_DIAG_USE_UART 0)
 set(BOARD_DIAG_USE_RTT 0)
@@ -37,7 +33,6 @@ endif()
 
 set(BOARD_RTOS_LIBS "")
 if(KEEL_TARGET_RUNTIME STREQUAL "freertos")
-    set(KEEL_FREERTOS_PORT "ARM_CM0")
     include("${CMAKE_SOURCE_DIR}/bsp/rtos/freertos/freertos.cmake")
     list(APPEND BOARD_RTOS_LIBS keel_rtos)
 endif()

@@ -68,14 +68,7 @@ endif()
 target_compile_options(at32f435_437_sdk PRIVATE -w)
 target_link_libraries(at32f435_437_sdk PRIVATE keel_arch_flags)
 
-# Plug Cortex-M4F FreeRTOS port into freertos.cmake via its extension hook (zero infra edits).
 set(KEEL_FREERTOS_PORT "ARM_CM4F")
-set(KEEL_FREERTOS_PORT_SRCS
-    "${CMAKE_SOURCE_DIR}/third_party/freertos_kernel/portable/GCC/ARM_CM4F/port.c"
-)
-set(KEEL_FREERTOS_PORT_INC
-    "${CMAKE_SOURCE_DIR}/third_party/freertos_kernel/portable/GCC/ARM_CM4F"
-)
 
 include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
 

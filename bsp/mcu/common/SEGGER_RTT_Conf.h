@@ -28,8 +28,26 @@
 #ifndef SEGGER_RTT_MODE_DEFAULT
 #define SEGGER_RTT_MODE_DEFAULT             SEGGER_RTT_MODE_NO_BLOCK_SKIP
 #endif
-/* ARMv6-M (current AT32L021) locks RTT via PRIMASK in vendor defaults. Add clamped
- * BASEPRI tuning together with the first real CM3+ board preset (AGENTS §2.6). */
+/* On ARMv7-M/7E-M, use monotonically clamped BASEPRI_MAX (never weakens an outer stricter
+ * BASEPRI) with memory barriers. ARMv6-M uses vendor PRIMASK locking. */
+#if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__)
+#ifndef SEGGER_RTT_MAX_INTERRUPT_PRIORITY
+#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY   (0x20U)
+#endif
+#if !defined(SEGGER_RTT_LOCK) && !defined(SEGGER_RTT_UNLOCK)
+#define SEGGER_RTT_LOCK()                                                                          \
+    {                                                                                              \
+        unsigned int keel_rtt_basepri;                                                             \
+        __asm volatile("mrs %0, basepri\n\t"                                                       \
+                       "msr basepri_max, %1\n\t"                                                   \
+                       : "=&r"(keel_rtt_basepri)                                                   \
+                       : "r"((unsigned int)(SEGGER_RTT_MAX_INTERRUPT_PRIORITY))                    \
+                       : "memory");
+#define SEGGER_RTT_UNLOCK()                                                                        \
+        __asm volatile("msr basepri, %0\n\t" : : "r"(keel_rtt_basepri) : "memory");                \
+    }
+#endif
+#endif
 /* clang-format on */
 
 #endif /* BSP_MCU_COMMON_SEGGER_RTT_CONF_H */

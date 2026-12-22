@@ -64,6 +64,8 @@ endif()
 target_compile_options(at32l021_sdk PRIVATE -w)
 target_link_libraries(at32l021_sdk PRIVATE keel_arch_flags)
 
+set(KEEL_FREERTOS_PORT "ARM_CM0")
+
 include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
 
 add_library(keel_mcu OBJECT

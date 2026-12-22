@@ -26,7 +26,7 @@
 #define configUSE_IDLE_HOOK                     0
 #endif
 #ifndef configUSE_TICK_HOOK
-#define configUSE_TICK_HOOK                     1
+#define configUSE_TICK_HOOK                     0
 #endif
 #ifndef configUSE_TICKLESS_IDLE
 #define configUSE_TICKLESS_IDLE                 0
@@ -99,7 +99,7 @@
 #ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          0
 #endif
-#elif defined(KEEL_FREERTOS_PORT_ARM_CM0) || defined(KEEL_FREERTOS_PORT_CUSTOM)
+#elif defined(KEEL_FREERTOS_PORT_ARM_CM0) || defined(KEEL_FREERTOS_PORT_ARM_CM4F)
 #ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)keel_bsp_cpu_clock_hz())
 #endif
@@ -109,17 +109,13 @@
 #ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          2
 #endif
+#if defined(KEEL_FREERTOS_PORT_ARM_CM0)
 #ifndef configENABLE_MPU
 #define configENABLE_MPU                        0
 #endif
-#ifndef configENABLE_FPU
-#define configENABLE_FPU                        0
-#endif
-#ifndef configENABLE_TRUSTZONE
-#define configENABLE_TRUSTZONE                  0
 #endif
 #else
-#error "Unknown FreeRTOS port: define KEEL_FREERTOS_PORT_POSIX, KEEL_FREERTOS_PORT_ARM_CM0, or KEEL_FREERTOS_PORT_CUSTOM"
+#error "Unknown FreeRTOS port: define KEEL_FREERTOS_PORT_POSIX, KEEL_FREERTOS_PORT_ARM_CM0, or KEEL_FREERTOS_PORT_ARM_CM4F"
 #endif
 
 #if (configUSE_TIMERS == 1)
