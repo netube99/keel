@@ -13,8 +13,8 @@ All project-owned C/H code follows **ISO C17** (`CMAKE_C_EXTENSIONS OFF`) and **
 - Prefix core infrastructure symbols with `keel_` / `KEEL_` (and optional upstream exemplars with `demo_` / `DEMO_`).
 - Use fixed-width types (`uint8_t`, `int16_t`, `uint32_t`, `size_t`, `bool`) for hardware, protocol, and binary records; suffix unsigned bitmasks and shifts with `u` (`0u`, `1u << 5u`).
 - Allman braces, 4-space indent, LF line endings, 100-column limit; always brace `if`/`else`/`for`/`while`/`do` bodies.
-- Initialize locals at declaration; mark file-private functions/state `static` and read-only data `const`.
-- Use compiler macros in `core/types.h` (`KEEL_STATIC_ASSERT`, `KEEL_WEAK`, `KEEL_SECTION`, pointer-decay-safe `KEEL_ARRAY_SIZE` in C17 and C++17) instead of raw attributes or uncompiled compiler `#elif` branches; unavoidable `format`/`naked` attributes stay localized with a reason comment where non-obvious.
+- Initialize scalars, pointers, and small control structs at declaration; out-parameter structs and larger stack buffers may be populated by their writer APIs to avoid redundant zeroing on small cores and preserve `-Wuninitialized` diagnostics. Mark file-private functions/state `static` and read-only data `const`.
+- Use compiler macros in `core/types.h` (`KEEL_STATIC_ASSERT`, `KEEL_WEAK`, `KEEL_SECTION`, pointer-decay-safe `KEEL_ARRAY_SIZE` in C17 and C++17) instead of raw attributes or uncompiled substantive compiler `#elif` branches; unavoidable `format`/`naked` attributes stay localized with a reason comment where non-obvious.
 
 | Entity | Convention | Example |
 | :--- | :--- | :--- |
@@ -27,11 +27,11 @@ All project-owned C/H code follows **ISO C17** (`CMAKE_C_EXTENSIONS OFF`) and **
 
 1. **Bounded Hardware Polling**: Once the timebase is running, every hardware flag wait must use wrap-safe unsigned tick subtraction (`(now - start) >= timeout_ms`) returning `KEEL_ERR_TIMEOUT`. Clock bring-up before the timebase is ready uses a bounded poll count instead.
 2. **Zero Heap, Zero Recursion & 32-Bit Arithmetic Discipline**: Never allocate dynamically or recurse in firmware. Avoid `uint64_t` division/modulo in core runtime paths (logging, tick conversion) so small cores without hardware dividers (e.g., Cortex-M0+) never link 64-bit software division (`__aeabi_uldivmod`).
-3. **Clear Error Contracts Over Defensive Clutter**: Return `keel_err_t` at module and I/O boundaries (distinguishing `KEEL_ERR_FULL` buffer/queue saturation from `KEEL_ERR_NO_MEM` resource exhaustion). Enforce internal programmer invariants via cycle-0 link-time `KEEL_ASSERT()` rather than repeating null-pointer checks on every byte in ISR hot paths. Reserve `KEEL_NODISCARD` for APIs where ignoring failure causes silent state corruption; never add `if (fn()) {}` suppression macros.
+3. **Clear Error Contracts Over Defensive Clutter**: Return `keel_err_t` at untrusted external/I/O boundaries — external frames, peripheral/sensor status, Flash/cross-reset storage, external arguments, resource saturation (`KEEL_ERR_FULL` vs `KEEL_ERR_NO_MEM`), and timeouts. Enforce internal programmer invariants (non-null internal contracts, unreachable states, invalid call context) via cycle-0 link-time `KEEL_ASSERT()` rather than repeating null-pointer checks on every byte in ISR hot paths. Reserve `KEEL_NODISCARD` for APIs where ignoring failure causes silent state corruption; never add `if (fn()) {}` suppression macros.
 
 ## 4. Lint Deviations
 
-Global warning or lint suppressions are forbidden. Unavoidable hardware/ABI symbol deviations require a localized reason comment:
+Global warning or lint suppressions that mask real defects are forbidden. Unavoidable hardware/ABI symbol deviations require a localized reason comment:
 
 ```c
 /* Reason: fixed hardware vector / ABI symbol name */

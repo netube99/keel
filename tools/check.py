@@ -79,13 +79,16 @@ def _deep_merge(dst: dict, src: dict) -> None:
 def _resolve_preset(name: str, raw: dict[str, dict], stack: tuple[str, ...] = ()) -> dict:
     if name in stack:
         raise ValueError(f"cyclic preset inheritance at '{name}'")
-    entry, merged = raw[name], {}
+    entry = raw[name]
+    merged: dict = {}
     parents = entry.get("inherits", [])
-    for parent in [parents] if isinstance(parents, str) else parents:
+    parent_list = [parents] if isinstance(parents, str) else parents
+    for parent in parent_list:
         if parent not in raw:
             raise ValueError(f"preset '{name}' inherits unknown preset '{parent}'")
         _deep_merge(merged, _resolve_preset(parent, raw, stack + (name,)))
-    _deep_merge(merged, {k: v for k, v in entry.items() if k not in ("name", "hidden", "inherits")})
+    own_fields = {k: v for k, v in entry.items() if k not in ("name", "hidden", "inherits")}
+    _deep_merge(merged, own_fields)
     return merged
 
 def discover_presets() -> list[Preset]:
@@ -172,8 +175,9 @@ def _strip_comments(text: str) -> str:
         return "\n" * token.count("\n") if token.startswith("/*") else ""
     return COMMENT_OR_STR_RE.sub(_replace, text)
 
-def _has_demo_component(path: str) -> bool:
-    return any("demo_" in part for part in path.split("/"))
+def _has_demo_component(path: str | tuple[str, ...]) -> bool:
+    parts = path.split("/") if isinstance(path, str) else path
+    return any(part.startswith(("demo_", "bsp_demo_")) for part in parts)
 
 # target -> board mapping comes from CMakePresets.json (config data, never .cmake parsing).
 _TARGET_BOARDS: dict[str, set[str]] = {}
@@ -197,8 +201,10 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
         return None
     if not _has_demo_component(rel) and _has_demo_component(inc):
         return "demo isolation (non-demo files may not include demo_* headers)"
-    parts, layer = rel.split("/"), rel.split("/", 1)[0]
-    no_slash, rtos_hdr = "/" not in inc, inc in RTOS_NATIVE_HEADERS
+    parts = rel.split("/")
+    layer = parts[0]
+    no_slash = "/" not in inc
+    rtos_hdr = inc in RTOS_NATIVE_HEADERS
     if layer == "core":
         return None if inc.startswith("core/") or inc == "fw_meta_gen.h" else "core/ layer rules"
     if layer == "drivers":
@@ -212,14 +218,23 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             if parts[1].startswith("keel_"):
                 ok = inc.startswith("core/") or (inc.startswith("bsp/keel_") and inc.endswith(".h"))
                 return None if ok else "bsp/keel_* contract header rules"
-            return None if inc.startswith(("core/", "drivers/", "bsp/")) else "bsp/ contract header rules"
+            is_bsp_contract = inc.startswith("bsp/") and inc.count("/") == 1 and inc.endswith(".h")
+            ok = inc.startswith(("core/", "drivers/")) or is_bsp_contract
+            return None if ok else "bsp/ contract header rules"
         sub = parts[1]
-        forbidden = {"mcu": ("bsp/boards/", "targets/"), "boards": ("targets/",),
-                     "rtos": ("bsp/boards/", "bsp/mcu/", "targets/")}.get(sub)
+        if sub == "mcu" and rtos_hdr:
+            return "bsp/mcu/ isolation (RTOS headers forbidden)"
+        forbidden = {
+            "mcu": ("bsp/boards/", "targets/"),
+            "boards": ("targets/",),
+            "rtos": ("bsp/boards/", "bsp/mcu/", "targets/"),
+        }.get(sub)
         if forbidden and inc.startswith(forbidden):
             return "bsp/boards/ isolation" if sub == "boards" else f"bsp/{sub}/ isolation"
-        if sub == "boards" and inc.startswith("bsp/boards/") and inc.split("/")[2] not in ("common", parts[2] if len(parts) >= 4 else ""):
-            return "bsp/boards/<board>/ isolation (sibling board include)"
+        if sub == "boards" and inc.startswith("bsp/boards/"):
+            own_board = parts[2] if len(parts) >= 4 else ""
+            if inc.split("/")[2] not in ("common", own_board):
+                return "bsp/boards/<board>/ isolation (sibling board include)"
         prefixes = ("core/", "drivers/", "bsp/") if sub == "boards" else ("core/", "bsp/")
         return None if inc.startswith(prefixes) or no_slash else f"bsp/{sub}/ rules"
     if layer == "targets":
@@ -254,7 +269,7 @@ def _counted_files() -> dict[str, int]:
         for filename in sorted(filenames):
             path = Path(dirpath) / filename
             rel = path.relative_to(ROOT)
-            if any("demo_" in part for part in rel.parts):
+            if _has_demo_component(rel.parts):
                 continue
             if filename == "CMakeLists.txt" or path.suffix in COUNT_SUFFIXES or filename.endswith(".ld.S"):
                 counts[rel.as_posix()] = _count_sloc(path)
@@ -303,26 +318,36 @@ def run_arch(upstream: bool = False) -> int:
     warnings: list[str] = []
     failures: list[str] = []
     if upstream:
-        warnings = [f"{label} SLOC {values[key]} > soft {soft} (hard {hard})"
-                    for label, (soft, hard, key) in BUDGETS.items() if soft < values[key] <= hard]
-        failures = [f"{label} SLOC {values[key]} > {hard}"
-                    for label, (_, hard, key) in BUDGETS.items() if values[key] > hard]
-        failures.extend(f"{pat} file count {cnt} > {cap}"
-                        for pat, cap in FILE_CAPS if (cnt := sum(1 for p in ROOT.glob(pat) if p.is_file())) > cap)
+        for label, (soft, hard, key) in BUDGETS.items():
+            val = values[key]
+            if soft < val <= hard:
+                warnings.append(f"{label} SLOC {val} > soft {soft} (hard {hard})")
+            elif val > hard:
+                failures.append(f"{label} SLOC {val} > {hard}")
+        for pat, cap in FILE_CAPS:
+            cnt = sum(1 for p in ROOT.glob(pat) if p.is_file())
+            if cnt > cap:
+                failures.append(f"{pat} file count {cnt} > {cap}")
         product_set = set(product_files)
         for dirpath, dirnames, filenames in os.walk(ROOT):
             dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
             for filename in sorted(filenames):
                 rel = (Path(dirpath) / filename).relative_to(ROOT).as_posix()
                 parts = rel.split("/")
-                if (any("demo_" in part for part in parts) or _infra_bucket(rel) is not None
-                        or rel in ("tools/pre-commit", "bsp/README.md", "drivers/README.md", "middleware/README.md")
-                        or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")):
+                is_layer_readme = len(parts) == 2 and filename == "README.md"
+                if (
+                    _has_demo_component(tuple(parts))
+                    or _infra_bucket(rel) is not None
+                    or rel == "tools/pre-commit"
+                    or is_layer_readme
+                    or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")
+                ):
                     continue
                 product_set.add(rel)
-        violations.extend(
-            f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
-            for rel in sorted(product_set))
+        for rel in sorted(product_set):
+            violations.append(
+                f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
+            )
     elif values["core"] > BUDGETS["core/"][0]:
         warnings.append(
             f"core/ SLOC {values['core']} > soft {BUDGETS['core/'][0]} (prefer middleware/ for product logic)"
@@ -554,8 +579,12 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
             return rc
     rc = run_lint(werror=True, jobs=jobs)
     if skipped:
-        print(f"[ci] WARN: {len(skipped)}/{len(presets)} presets skipped ({', '.join(skipped)}); "
-              "run with --strict in CI", file=sys.stderr)
+        tag = "PARTIAL PASS" if rc == 0 else "WARN"
+        print(
+            f"[ci] {tag}: {len(eligible)}/{len(presets)} presets executed, "
+            f"{len(skipped)} skipped ({', '.join(skipped)}); use --strict for full CI",
+            file=sys.stderr,
+        )
     return rc
 
 def run_all() -> int:

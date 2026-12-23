@@ -1,45 +1,57 @@
 # AGENTS.md — Engineering Constitution & Context Map
 
-## 1. Charter & Convergence Philosophy
+`keel` is an **MCU Firmware Skeleton & Build System** for 32-bit ISO C17 projects: **Restrained · Practical · Disciplined (克制、务实、规范)** — core readable end-to-end in 30 minutes, preferring compiler/linker/CMake physics over runtime glue.
 
-`keel` is strictly an **MCU Firmware Skeleton & Build System** for 32-bit ISO C17 projects: unidirectional `#include` DAG, passive `drivers/`, Two-Zone OS boundary, target-owned `int main(void)`, C-preprocessed `.ld.S`, link-time zero-heap, `.ram_fault` persistence, and fast machine gates.
+## 1. Dual Top Anchors (Co-Equal; Neither Overrides the Other)
 
-- **Restrained · Practical · Disciplined (克制、务实、规范)**: Keep core readable end-to-end in 30 minutes; prefer compiler/linker/CMake physics over runtime glue.
-- **One-In-One-Out & Machine Budgets**: Upstream SLOC and file-count ceilings are enforced by `python3 tools/check.py arch --upstream` (SSOT in `tools/check.py`). Never raise upstream ceilings or strip comments/tests to game counts; treat Soft Warn as a consolidation trigger. Downstream product repos run `python3 tools/check.py arch` for `#include` DAG and isolation enforcement without hard SLOC caps.
+Every change must satisfy **both** anchors simultaneously; never trade one off against the other or satisfy a rule mechanically at the expense of real engineering quality:
 
-## 2. Explicit Anti-Goals (Global Red Lines)
+- **A. Physical & Engineering Realism**: Respect real MCU envelopes (SRAM/Flash, stack, timing, fault safety) and right-way causality (`real constraints → minimal infra → targets`). Prefer **subtraction and root-cause simplification** over workarounds; legacy branches yield to engineering reality.
+- **B. Hard Architectural Invariants (Upstream & Downstream)**:
+  1. **No Global `hal/` & Strict `#include` DAG**: Passive `drivers/` use injected `*_ops_t`; `bsp/` talks directly to vendor SDKs; `third_party/` is read-only.
+  2. **No RTOS Wrapper OSAL**: Never wrap tasks/queues/mutexes/semaphores (`no osal_mutex_t`); Zone A stays OS-free, Zone B calls native RTOS APIs.
+  3. **No Built-In Bootloader/OTA Protocol**: Multi-target memory maps and `.ram_fault` only; image format, signing, and handoff belong to the product or MCUboot.
+  4. **Target-Owned `main(void)` & Non-Invasive Host Tests**: `targets/<t>/main.c` owns `int main(void)`; no POSIX exit hooks or ISA leaks in `core/`.
+  5. **Compiler/Linker Physics Over Brittle Scripts or Fake SDK Mocks**: Enforce layout via `.ld` `ASSERT`, stack via `-Werror=stack-usage=`, zero-heap via `-Wl,--wrap`. Never parse `objdump`/`readelf`/`nm`/`.cmake` in automated build/gate scripts, and never mock vendor SDKs/registers (use lightweight in-memory `*_ops_t` stubs for driver unit tests).
+  6. **No Dead Platform Code or Vendor GUI `generated/` Dumps**: Every `#if` or CMake branch containing executable C/ASM logic, data definitions, or chip/port enumerations must compile in a realistic active build or host test — prune unused ones rather than fabricating coverage. Existing documented zero-logic declarative seams (defaults, optional config probes, linker include slots) need no artificial callers; never add speculative hooks.
 
-1. **No Global `hal/` Layer**: Passive `drivers/` use injected `*_ops_t`; `bsp/` talks directly to vendor SDKs.
-2. **No RTOS Wrapper OSAL**: Never wrap tasks/queues/mutexes/semaphores (`no osal_mutex_t`); Zone A stays OS-free, Zone B calls native RTOS APIs.
-3. **No Built-In Bootloader/OTA Protocol**: Multi-target memory maps only; image headers, signing, and handoff belong to the product or MCUboot.
-4. **No Hijacking `main(void)` or Polluting MCU Code for Host Tests**: `targets/<t>/main.c` owns `int main(void)`; no POSIX exit hooks or ISA leaks in `core/`.
-5. **No Custom Binary/CMake Regex Parsers or Fake Mocks**: Enforce layout via `.ld` `ASSERT`, stack via `-Werror=stack-usage=`, zero-heap via `-Wl,--wrap` (never parse `objdump`/`readelf`/`.cmake`).
-6. **No Uncompiled `#if` Branches or Vendor GUI `generated/` Dumps**: Every `#if` hardware/compiler path must compile in an active CI preset of the current repository.
+**Conflict & Boundary Escalation**: When **1A** and **1B** collide, a budget ceiling blocks clean code, or a root-cause fix requires editing `AGENTS.md` or upstream Tier 0/1 infrastructure, **stop instead of shipping a workaround** — surface the trade-off, propose the root-cause/subtraction fix, and wait for maintainer approval.
 
-## 3. Governance & Ownership Boundaries
+## 2. Ownership & Scope-Specific Governance (Subordinate to §1)
 
-### Upstream `keel` Skeleton
-- **Document Protection**: `AGENTS.md` is **Immutable** upstream (never edit unless explicitly instructed by the user). `docs/ARCHITECTURE.md`, `docs/CODING_STYLE.md`, `core/README.md`, and `bsp/README.md` are **Protected** (update only when explicitly requested or when changing their underlying contract).
-- **Reproducible Defects & Tightened Contracts Only**: Modify upstream infrastructure only for reproducible compile/link errors, UB, races, arithmetic/buffer bugs, or hardware faults; tighten contracts/asserts over adding compatibility glue. Concluding *"No blocking defects; keep as-is"* is preferred.
-- **Disposable `demo_*` Exemplars**: Downstream products must be able to `git rm -r` all `demo_*` paths with zero infrastructure edits.
+### Downstream Product Repos (Copy-and-Own from Release Tag)
+*After forking into a product repo, remove the Upstream subsection below and record your product's MCU targets, safety envelope, and hardware/protocol docs here.*
+1. **Tier 0 (Keep Stable)**: §1B invariants, `core/`, `core/port.h`, `core/assert.h`, `bsp/keel_bsp.h` (backward-compatible payload conventions such as `aux[]` semantics are fine).
+2. **Tier 1 (Modify/Extend In Place)**: `bsp/mcu/common/`, `bsp/rtos/`, `cmake/` (custom toolchains in `cmake/toolchains/`), `CMakeLists.txt` (additional runtimes/diag), `tools/check.py` (RTOS allowlists), and product `AGENTS.md`. Keep Tier 1 free of board pinouts, product logic, and closed chip enumerations where `mcu.cmake`/config delegation suffices (see [bsp/README.md](bsp/README.md)).
+3. **Tier 2 (Uncapped Product Zone)**: `bsp/bsp_*.h`, `bsp/mcu/<chip>/`, `bsp/boards/`, `drivers/`, `middleware/`, `targets/`, `tests/product/` (`check.py arch` enforces DAG/isolation without hard SLOC caps).
 
-### Downstream Product Ownership (Copy-and-Own)
-Once bootstrapped from a `keel` release tag, the product repository owns its codebase under a 3-tier mutability boundary:
-1. **Tier 0 — Invariants & Core Contracts (Keep Stable)**: §2 anti-goals, `#include` DAG, Two-Zone OS boundary, link-time zero-heap, `core/`, `core/port.h`, `core/assert.h`, and `bsp/keel_bsp.h`. Never weaken these to work around board or third-party friction.
-2. **Tier 1 — Platform & Build Infrastructure (Modify or Extend In Place)**: `bsp/mcu/common/`, `bsp/rtos/`, `cmake/toolchains/`, `CMakeLists.txt` (additional runtimes), `tools/check.py` (additional RTOS header allowlists), and product-tailored `AGENTS.md`. Extend `cortex_m_*.c` in place for newer Cortex-M features (e.g., D-Cache/MPU, Armv8-M `MSPLIM`/`SecureFault`), or add sibling `<arch>_*.c` / `<arch>_sections.ld.inc` under `bsp/mcu/common/` for other ISAs (e.g., RV32) rather than scattering architecture-common code into `bsp/mcu/<chip>/` or `bsp/boards/`. Keep Tier 1 free of board pinouts and product logic.
-3. **Tier 2 — Product & Board Zone (Uncapped)**: `bsp/bsp_*.h`, `bsp/mcu/<chip>/`, `bsp/boards/`, `drivers/`, `middleware/`, `targets/`, and `tests/product/`.
+### Upstream `keel` Skeleton Only (Remove After Downstream Fork)
+- **Asymmetric Change Policy**: Be **skeptical of additions** (new APIs, abstractions, glue, or hooks require a reproducible defect or concrete active-preset need; never unilaterally raise `arch --upstream` SLOC/file ceilings) and **welcoming of root-cause decoupling & net subtraction** (defects, tightened contracts/asserts, pruning dead platform branches, delegating closed enumerations). Treat Soft Warn as a consolidation trigger; never game budgets via obfuscation, stripping comments/tests, or offloading into `demo_*` (escalate via §1 if clarity or approved gates require a budget decision).
+- **Document & Infra Authority**: Never silently edit `AGENTS.md` or modify Tier 0/1 infra during routine board/demo work without approval (update contract docs only when their contract changes or requested) — **actively propose edits** when a rule-reality mismatch surfaces.
+- **Disposable `demo_*`**: Downstream products must be able to `git rm -r` all `demo_*` paths with zero infrastructure edits.
+- **Constitution Hygiene**: Enforce deterministic rules via compilers, linkers, or `tools/check.py` first, layer docs second, and root prose last; never append single-incident patches — keep `AGENTS.md` concise (one-in-one-out).
 
-## 4. Progressive Disclosure Map (Read Before Editing)
+## 3. Progressive Disclosure Map (Read Before Editing)
 
 | When touching or working on | Must read first |
 | :--- | :--- |
 | `core/*`, versioning, `.fw_info`, board revisions | [core/README.md](core/README.md) |
-| `bsp/*`, `*.ld.S`, RTOS porting, crash blackbox | [bsp/README.md](bsp/README.md) |
+| `bsp/*`, `*.ld.S`, RTOS porting, crash blackbox, Tier 1 ISA/MCU extension | [bsp/README.md](bsp/README.md) |
 | `drivers/*` or shared `*_ops_t` contracts | [drivers/README.md](drivers/README.md) |
 | `middleware/*` (Zone A or `middleware/rtos/`) | [middleware/README.md](middleware/README.md) |
 | `targets/*`, `CMake*`, cross-layer architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Any `.c` / `.h` edit or code review | [docs/CODING_STYLE.md](docs/CODING_STYLE.md) |
 
-## 5. Mandatory Verification Gate
+## 4. Commands & Verification Gate
 
-- **Pre-completion gate**: `python3 tools/check.py ci` (plus `python3 tools/check.py arch --upstream` in upstream `keel`; fast inner loop: `python3 tools/check.py arch` / `python3 tools/check.py lint --preset <name>`).
+```bash
+python3 tools/check.py arch                    # ~100 ms #include DAG & isolation (+ --upstream in keel)
+python3 tools/check.py format [--check]        # BARR-C:2018 clang-format (staged: --staged)
+cmake --preset <p> && cmake --build --preset <p>
+ctest --test-dir build/<host_preset> --output-on-failure
+python3 tools/check.py lint --preset <p>       # Cross-toolchain clang-tidy for one preset
+python3 tools/check.py stack [--preset <p>]    # Per-function GCC .su stack usage
+python3 tools/check.py ci [--strict]           # Full -Werror build matrix, ctest & lint
+```
+
+- Passing `check.py ci` (plus `arch --upstream` upstream) is a mandatory floor, not proof of sound design; report any `SKIP`ped presets explicitly (`ci --strict` for full-matrix claims) and distinguish compile/host-test checks from on-target hardware verification.
