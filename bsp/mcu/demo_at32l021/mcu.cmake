@@ -36,7 +36,6 @@ add_library(at32l021_sdk STATIC
     ${AT32L021_DRV_DIR}/src/at32l021_gpio.c
     ${AT32L021_DRV_DIR}/src/at32l021_misc.c
     ${AT32L021_DRV_DIR}/src/at32l021_pwc.c
-    ${AT32L021_DRV_DIR}/src/at32l021_usart.c
     ${AT32L021_DRV_DIR}/src/at32l021_wdt.c
 )
 
@@ -72,7 +71,6 @@ add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
     ${CMAKE_CURRENT_LIST_DIR}/reset.c
     ${CMAKE_CURRENT_LIST_DIR}/wdt.c
-    ${CMAKE_CURRENT_LIST_DIR}/uart.c
     ${AT32L021_CMSIS_DIR}/device_support/startup/gcc/startup_at32l021.s
 )
 

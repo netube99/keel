@@ -16,7 +16,6 @@ extern "C"
 
 #define CRM_MODULE_ENABLED
 #define GPIO_MODULE_ENABLED
-#define USART_MODULE_ENABLED
 #define PWC_MODULE_ENABLED
 #define FLASH_MODULE_ENABLED
 #define MISC_MODULE_ENABLED
@@ -24,7 +23,6 @@ extern "C"
 
 #include "at32l021_crm.h"
 #include "at32l021_gpio.h"
-#include "at32l021_usart.h"
 #include "at32l021_pwc.h"
 #include "at32l021_flash.h"
 #include "at32l021_misc.h"

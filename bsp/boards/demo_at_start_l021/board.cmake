@@ -19,13 +19,9 @@ set(KEEL_BOARD_LD_INCLUDES
     "${KEEL_CORTEX_M_COMMON_DIR}"
 )
 
-set(BOARD_DIAG_USE_UART 0)
 set(BOARD_DIAG_USE_RTT 0)
 set(BOARD_DIAG_LIBS "")
-if(KEEL_TARGET_DIAG STREQUAL "uart" OR KEEL_TARGET_DIAG STREQUAL "both")
-    set(BOARD_DIAG_USE_UART 1)
-endif()
-if(KEEL_TARGET_DIAG STREQUAL "rtt" OR KEEL_TARGET_DIAG STREQUAL "both")
+if(KEEL_TARGET_DIAG STREQUAL "rtt")
     set(BOARD_DIAG_USE_RTT 1)
     include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/segger_rtt.cmake")
     list(APPEND BOARD_DIAG_LIBS keel_segger_rtt)
@@ -49,7 +45,6 @@ add_library(keel_board OBJECT
 
 target_compile_definitions(keel_board
     PRIVATE
-        BOARD_DIAG_USE_UART=${BOARD_DIAG_USE_UART}
         BOARD_DIAG_USE_RTT=${BOARD_DIAG_USE_RTT}
 )
 

@@ -71,7 +71,7 @@
         "keel": {
           "requires": {
             "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32l021_sdk"]
+            "submodules": ["third_party/at32l021_sdk", "third_party/segger_rtt"]
           }
         }
       }
@@ -95,7 +95,7 @@
     },
     {
       "name": "demo_l021_rtos",
-      "displayName": "AT-START-L021 FreeRTOS app slot (52 KB, UART+RTT)",
+      "displayName": "AT-START-L021 FreeRTOS app slot (52 KB, RTT)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "demo_at_start_l021",
@@ -126,7 +126,7 @@
         "keel": {
           "requires": {
             "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32f435_437_sdk"]
+            "submodules": ["third_party/at32f435_437_sdk", "third_party/segger_rtt"]
           }
         }
       }
@@ -150,7 +150,7 @@
     },
     {
       "name": "demo_f437_rtos",
-      "displayName": "AT-START-F437 FreeRTOS app slot (4000 KB, UART+RTT)",
+      "displayName": "AT-START-F437 FreeRTOS app slot (4000 KB, RTT)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "demo_at_start_f437",

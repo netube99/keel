@@ -16,7 +16,6 @@ extern "C"
 
 #define CRM_MODULE_ENABLED
 #define GPIO_MODULE_ENABLED
-#define USART_MODULE_ENABLED
 #define PWC_MODULE_ENABLED
 #define FLASH_MODULE_ENABLED
 #define MISC_MODULE_ENABLED
@@ -27,7 +26,6 @@ extern "C"
 #include "at32f435_437_gpio.h"
 #include "at32f435_437_misc.h"
 #include "at32f435_437_pwc.h"
-#include "at32f435_437_usart.h"
 #include "at32f435_437_wdt.h"
 
 #ifdef __cplusplus

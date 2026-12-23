@@ -4,7 +4,6 @@
 /* clang-format off */
 /* Reason: Align RTT BASEPRI ceiling (0x50, priority 5 on 4-bit NVIC) with FreeRTOS
    configMAX_SYSCALL_INTERRUPT_PRIORITY so pri 0..4 hard-RT ISRs stay unmasked. */
-#define BUFFER_SIZE_UP                      (1024)
 #define SEGGER_RTT_MAX_INTERRUPT_PRIORITY   (5U << 4)
 /* clang-format on */
 

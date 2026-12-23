@@ -153,4 +153,5 @@ ASSERT(((ORIGIN(FLASH) & (KEEL_VTOR_ALIGN - 1)) == 0) &&
 ASSERT((ADDR(.ram_fault) & 31) == 0, ".ram_fault must be 32-byte aligned")
 ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
 ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
+ASSERT(_Min_Stack_Size >= 384, "_Min_Stack_Size must be at least 384 B for fault stack recovery")
 ASSERT(_estack <= (ORIGIN(RAM) + LENGTH(RAM)), "._stack overflows usable RAM")

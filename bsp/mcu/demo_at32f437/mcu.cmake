@@ -40,7 +40,6 @@ add_library(at32f435_437_sdk STATIC
     ${AT32F437_DRV_DIR}/src/at32f435_437_gpio.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_misc.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_pwc.c
-    ${AT32F437_DRV_DIR}/src/at32f435_437_usart.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_wdt.c
 )
 
@@ -76,7 +75,6 @@ add_library(keel_mcu OBJECT
     ${CMAKE_CURRENT_LIST_DIR}/clock.c
     ${CMAKE_CURRENT_LIST_DIR}/reset.c
     ${CMAKE_CURRENT_LIST_DIR}/wdt.c
-    ${CMAKE_CURRENT_LIST_DIR}/uart.c
     ${AT32F437_CMSIS_DIR}/device_support/startup/gcc/startup_at32f435_437.s
 )
 
