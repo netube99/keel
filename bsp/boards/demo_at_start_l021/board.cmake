@@ -1,9 +1,9 @@
-# AT-START-L021 V1.0 board: memory-map SSOT, AT32L021 MCU port, optional diagnosis and RTOS.
+# AT-START-L021 V1.0 board: baremetal constrained low-power reference (64 KB Flash / 9 KB SRAM).
 
 set(KEEL_BOARD_TAG "at_start_l021")
 set(KEEL_BOARD_LD_SRC "${KEEL_BOARD_DIR}/board.ld.S")
 # Optional board-module whitelist: top level appends KEEL_TARGET_BOARD_MODULES as bsp_<mod>.c.
-set(KEEL_BOARD_MODULE_NAMES "")
+set(KEEL_BOARD_MODULE_NAMES "io;adc;power")
 
 # Optional pyOCD flash target parameters (read by keel_firmware_add_flash_target()).
 set(PYOCD_PROBE_UID "" CACHE STRING "Optional CMSIS-DAP probe unique ID")
@@ -27,16 +27,9 @@ if(KEEL_TARGET_DIAG STREQUAL "rtt")
     list(APPEND BOARD_DIAG_LIBS keel_segger_rtt)
 endif()
 
-set(BOARD_RTOS_LIBS "")
-if(KEEL_TARGET_RUNTIME STREQUAL "freertos")
-    include("${CMAKE_SOURCE_DIR}/bsp/rtos/freertos/freertos.cmake")
-    list(APPEND BOARD_RTOS_LIBS keel_rtos)
-endif()
-
 set(KEEL_BOARD_LINK_LIBS
     keel_newlib_noheap
     ${BOARD_DIAG_LIBS}
-    ${BOARD_RTOS_LIBS}
 )
 
 add_library(keel_board OBJECT
@@ -63,7 +56,6 @@ target_link_libraries(keel_board
         keel_arch_flags
         project_warnings
         ${BOARD_DIAG_LIBS}
-        ${BOARD_RTOS_LIBS}
 )
 
 # Board-owned flash target (device + CMSIS pack); top level wires firmware artifacts/flash.

@@ -41,22 +41,13 @@ static uint32_t pll_mult_factor(crm_pll_mult_type mult)
     return (raw < 14u) ? (raw + 2u) : (raw + 1u);
 }
 
-keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_clk_src_t *out_src)
+static keel_err_t clock_enable_pll(const at32l021_clock_cfg_t *cfg, at32l021_clk_src_t *out_src)
 {
     keel_err_t err = KEEL_OK;
     uint32_t count = CLOCK_POLL_TIMEOUT;
     at32l021_clk_src_t src = AT32L021_CLK_SRC_HICK_FALLBACK;
 
-    if (cfg == NULL)
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    at32l021_port_reset_latch_early();
-    crm_reset();
-
     flash_psr_set(cfg->flash_wait_cycles);
-
     crm_periph_clock_enable(CRM_PWC_PERIPH_CLOCK, TRUE);
     pwc_ldo_output_voltage_set(cfg->ldo_voltage);
 
@@ -99,10 +90,6 @@ keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_cl
         return err;
     }
 
-    crm_ahb_div_set(CRM_AHB_DIV_1);
-    crm_apb2_div_set(CRM_APB2_DIV_1);
-    crm_apb1_div_set(CRM_APB1_DIV_1);
-
     crm_sysclk_switch(CRM_SCLK_PLL);
     while ((crm_sysclk_switch_status_get() != CRM_SCLK_PLL) && (count > 0u))
     {
@@ -113,8 +100,8 @@ keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_cl
         return KEEL_ERR_TIMEOUT;
     }
 
-    /* Derive HCLK locally (AHB/APB dividers are 1) instead of the SDK
-       system_core_clock_update(), whose 64-bit PLL path pulls __aeabi_uldivmod in. */
+    /* Derive HCLK locally (AHB/APB dividers are 1) instead of SDK system_core_clock_update(),
+       whose 64-bit PLL path pulls __aeabi_uldivmod in on Cortex-M0+. */
     if (src == AT32L021_CLK_SRC_HEXT)
     {
         system_core_clock = HEXT_VALUE * pll_mult_factor(cfg->hext_pll_mult);
@@ -129,6 +116,31 @@ keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_cl
         *out_src = src;
     }
     return KEEL_OK;
+}
+
+keel_err_t at32l021_port_clock_init(const at32l021_clock_cfg_t *cfg, at32l021_clk_src_t *out_src)
+{
+    if (cfg == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    at32l021_port_reset_latch_early();
+    crm_reset();
+    crm_ahb_div_set(CRM_AHB_DIV_1);
+    crm_apb2_div_set(CRM_APB2_DIV_1);
+    crm_apb1_div_set(CRM_APB1_DIV_1);
+    return clock_enable_pll(cfg, out_src);
+}
+
+keel_err_t at32l021_port_clock_resume(const at32l021_clock_cfg_t *cfg, at32l021_clk_src_t *out_src)
+{
+    if (cfg == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    return clock_enable_pll(cfg, out_src);
 }
 
 uint32_t keel_bsp_cpu_clock_hz(void)

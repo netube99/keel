@@ -1,4 +1,4 @@
-#include "board.h"
+#include "board_priv.h"
 
 #include "bsp/keel_bsp.h"
 #include "core/log.h"
@@ -35,7 +35,8 @@ keel_err_t keel_bsp_clock_init(void)
 #ifndef KEEL_USE_FREERTOS
     return cortex_m_systick_init();
 #else
-    /* FreeRTOS owns SysTick_Handler directly; its port starts the tick timer. */
+    /* CM3+ FreeRTOS requires 0 subpriority bits before starting the scheduler. */
+    NVIC_SetPriorityGrouping(0u);
     return KEEL_OK;
 #endif
 }
@@ -83,69 +84,4 @@ void keel_bsp_emergency_write(const char *data, size_t len)
     KEEL_UNUSED(data);
     KEEL_UNUSED(len);
 #endif
-}
-
-typedef struct
-{
-    gpio_type *port;
-    uint16_t pin;
-    crm_periph_clock_type clk;
-    bool active_low;
-} board_led_pin_t;
-
-static const board_led_pin_t g_hb_led = {
-    .port = BOARD_HB_LED_PORT,
-    .pin = BOARD_HB_LED_PIN,
-    .clk = BOARD_HB_LED_CLK,
-    .active_low = BOARD_HB_LED_ACTIVE_LOW,
-};
-
-static const board_led_pin_t g_st_led = {
-    .port = BOARD_ST_LED_PORT,
-    .pin = BOARD_ST_LED_PIN,
-    .clk = BOARD_ST_LED_CLK,
-    .active_low = BOARD_ST_LED_ACTIVE_LOW,
-};
-
-static void board_led_pin_init(const board_led_pin_t *led, bool on)
-{
-    gpio_init_type init_cfg;
-    bool level_high = (on != led->active_low);
-
-    crm_periph_clock_enable(led->clk, TRUE);
-    if (level_high)
-    {
-        led->port->scr = led->pin;
-    }
-    else
-    {
-        led->port->clr = led->pin;
-    }
-
-    gpio_default_para_init(&init_cfg);
-    init_cfg.gpio_drive_strength = GPIO_DRIVE_STRENGTH_STRONGER;
-    init_cfg.gpio_out_type = GPIO_OUTPUT_PUSH_PULL;
-    init_cfg.gpio_mode = GPIO_MODE_OUTPUT;
-    init_cfg.gpio_pins = led->pin;
-    init_cfg.gpio_pull = GPIO_PULL_NONE;
-    gpio_init(led->port, &init_cfg);
-}
-
-keel_err_t board_led_init(void)
-{
-    board_led_pin_init(&g_hb_led, false);
-    board_led_pin_init(&g_st_led, true);
-    return KEEL_OK;
-}
-
-void board_led_heartbeat_toggle(void)
-{
-    if ((g_hb_led.port->odt & g_hb_led.pin) != 0u)
-    {
-        g_hb_led.port->clr = g_hb_led.pin;
-    }
-    else
-    {
-        g_hb_led.port->scr = g_hb_led.pin;
-    }
 }

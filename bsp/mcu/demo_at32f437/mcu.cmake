@@ -35,11 +35,17 @@ set(AT32F437_DRV_DIR "${AT32F437_SDK_DIR}/libraries/drivers")
 
 add_library(at32f435_437_sdk STATIC
     ${AT32F437_CMSIS_DIR}/device_support/system_at32f435_437.c
+    ${AT32F437_DRV_DIR}/src/at32f435_437_adc.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_crm.c
+    ${AT32F437_DRV_DIR}/src/at32f435_437_dma.c
+    ${AT32F437_DRV_DIR}/src/at32f435_437_exint.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_flash.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_gpio.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_misc.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_pwc.c
+    ${AT32F437_DRV_DIR}/src/at32f435_437_qspi.c
+    ${AT32F437_DRV_DIR}/src/at32f435_437_scfg.c
+    ${AT32F437_DRV_DIR}/src/at32f435_437_tmr.c
     ${AT32F437_DRV_DIR}/src/at32f435_437_wdt.c
 )
 
@@ -67,7 +73,10 @@ endif()
 target_compile_options(at32f435_437_sdk PRIVATE -w)
 target_link_libraries(at32f435_437_sdk PRIVATE keel_arch_flags)
 
-set(KEEL_FREERTOS_PORT "ARM_CM4F")
+# Delegate FreeRTOS Cortex-M4F port paths (only consumed when KEEL_TARGET_RUNTIME=freertos).
+set(_keel_cm4f_port_dir "${CMAKE_SOURCE_DIR}/third_party/freertos_kernel/portable/GCC/ARM_CM4F")
+set(KEEL_FREERTOS_PORT_SRCS "${_keel_cm4f_port_dir}/port.c")
+set(KEEL_FREERTOS_PORT_INC "${_keel_cm4f_port_dir}")
 
 include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
 

@@ -89,44 +89,23 @@
 #define INCLUDE_uxTaskGetStackHighWaterMark     1
 #endif
 
+#ifndef configMINIMAL_STACK_SIZE
+#define configMINIMAL_STACK_SIZE                ((unsigned short)128)
+#endif
+
 #if defined(KEEL_FREERTOS_PORT_POSIX)
 #ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)1000000)
 #endif
-#ifndef configMINIMAL_STACK_SIZE
-#define configMINIMAL_STACK_SIZE                ((unsigned short)128)
-#endif
 #ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          0
 #endif
-#elif defined(KEEL_FREERTOS_PORT_ARM_CM0) || defined(KEEL_FREERTOS_PORT_ARM_CM4F)
+#else
 #ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)keel_bsp_cpu_clock_hz())
 #endif
-#ifndef configMINIMAL_STACK_SIZE
-#define configMINIMAL_STACK_SIZE                ((unsigned short)128)
-#endif
 #ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          2
-#endif
-#if defined(KEEL_FREERTOS_PORT_ARM_CM0)
-#ifndef configENABLE_MPU
-#define configENABLE_MPU                        0
-#endif
-#endif
-#else
-#error "Unknown FreeRTOS port: define KEEL_FREERTOS_PORT_POSIX, KEEL_FREERTOS_PORT_ARM_CM0, or KEEL_FREERTOS_PORT_ARM_CM4F"
-#endif
-
-#if (configUSE_TIMERS == 1)
-#ifndef configTIMER_TASK_PRIORITY
-#define configTIMER_TASK_PRIORITY               2
-#endif
-#ifndef configTIMER_QUEUE_LENGTH
-#define configTIMER_QUEUE_LENGTH                8
-#endif
-#ifndef configTIMER_TASK_STACK_DEPTH
-#define configTIMER_TASK_STACK_DEPTH            configMINIMAL_STACK_SIZE
 #endif
 #endif
 

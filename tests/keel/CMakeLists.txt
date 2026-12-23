@@ -5,7 +5,17 @@ target_link_libraries(keel_host_port INTERFACE keel_core project_warnings keel_h
 
 keel_add_host_test(keel_core_tests SRCS test_core.c)
 if(KEEL_HOST_FREERTOS)
-    set(KEEL_FREERTOS_PORT "POSIX")
+    set(_freertos_posix_dir "${CMAKE_SOURCE_DIR}/third_party/freertos_kernel/portable/ThirdParty/GCC/Posix")
+    set(KEEL_FREERTOS_PORT_SRCS
+        "${_freertos_posix_dir}/port.c"
+        "${_freertos_posix_dir}/utils/wait_for_event.c"
+    )
+    set(KEEL_FREERTOS_PORT_INC
+        "${_freertos_posix_dir}"
+        "${_freertos_posix_dir}/utils"
+    )
+    set(KEEL_FREERTOS_PORT_LIBS pthread)
+    set(KEEL_FREERTOS_PORT_POSIX ON)
     include("${CMAKE_SOURCE_DIR}/bsp/rtos/freertos/freertos.cmake")
     target_link_libraries(keel_core_tests PRIVATE keel_rtos)
     keel_add_host_test(keel_rtos_posix_tests FREERTOS SRCS test_rtos_posix.c)

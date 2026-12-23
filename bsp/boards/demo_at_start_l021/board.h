@@ -1,8 +1,9 @@
 #ifndef BSP_BOARDS_DEMO_AT_START_L021_BOARD_H
 #define BSP_BOARDS_DEMO_AT_START_L021_BOARD_H
 
+#include <stdint.h>
+
 #include "board_memmap.h"
-#include "bsp/mcu/demo_at32l021/mcu_port.h"
 #include "core/err.h"
 #include "core/types.h"
 
@@ -11,27 +12,21 @@ extern "C"
 {
 #endif
 
-/* AT-START-L021 V1.0 hardware pinout */
+/* Vendor-SDK-free board-specific power management contract for AT-START-L021. */
 
 #define BOARD_TAG "at_start_l021"
 
-/* Heartbeat LED: LED2 on PF6 (active high) */
-#define BOARD_HB_LED_PORT GPIOF
-#define BOARD_HB_LED_PIN GPIO_PINS_6
-#define BOARD_HB_LED_CLK CRM_GPIOF_PERIPH_CLOCK
-#define BOARD_HB_LED_ACTIVE_LOW false
+/** @brief Initialize ERTC wakeup timer (internal LICK) for DeepSleep wakeup. */
+KEEL_NODISCARD keel_err_t board_power_init(void);
 
-/* Status LED: LED3 on PF7 (active high) */
-#define BOARD_ST_LED_PORT GPIOF
-#define BOARD_ST_LED_PIN GPIO_PINS_7
-#define BOARD_ST_LED_CLK CRM_GPIOF_PERIPH_CLOCK
-#define BOARD_ST_LED_ACTIVE_LOW false
+/**
+ * @brief Enter DeepSleep for up to duration_ms (wakes early on PA0 button), restore
+ *        80 MHz PLL and advance baremetal SysTick atomically with IRQs masked.
+ */
+KEEL_NODISCARD keel_err_t board_deepsleep_ms(uint32_t duration_ms, uint32_t *out_slept_ms);
 
-/** @brief Initialize board LEDs: status LED on, heartbeat LED off. */
-KEEL_NODISCARD keel_err_t board_led_init(void);
-
-/** @brief Toggle the heartbeat LED (LED2 on PF6). */
-void board_led_heartbeat_toggle(void);
+/** @brief Read ERTC backup register counter of completed DeepSleep cycles. */
+uint32_t board_deepsleep_count_get(void);
 
 #ifdef __cplusplus
 }

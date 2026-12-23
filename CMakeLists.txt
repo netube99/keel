@@ -38,6 +38,7 @@ if(NOT "${KEEL_BOARD}" STREQUAL "")
     set(KEEL_TARGET_MIDDLEWARE "")
     set(KEEL_TARGET_BOARD_MODULES "")
     set(KEEL_TARGET_SRCS "")
+    set(KEEL_TARGET_LIBS "")
     set(KEEL_BOARD_DIR "${CMAKE_SOURCE_DIR}/bsp/boards/${KEEL_BOARD}")
     if(NOT EXISTS "${KEEL_BOARD_DIR}/board.cmake")
         message(FATAL_ERROR "Unknown KEEL_BOARD='${KEEL_BOARD}'. Expected ${KEEL_BOARD_DIR}/board.cmake")
@@ -231,9 +232,9 @@ endif()
 add_executable(firmware "${KEEL_TARGET_DIR}/main.c" ${KEEL_TARGET_SRCS})
 target_link_libraries(firmware
     PRIVATE
-        keel_drivers
         keel_middleware
         keel_board
+        keel_drivers
         keel_mcu
         ${KEEL_BOARD_LINK_LIBS}
         ${KEEL_TARGET_LIBS}

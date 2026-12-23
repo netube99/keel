@@ -1,4 +1,4 @@
-# Minimal reference boot slot: baremetal, no logging, no protocols.
+# Minimal reference boot slot: baremetal, no logging, no board modules, no OTA protocol.
 set(KEEL_TARGET_VERSION "1.0.0")
 set(KEEL_TARGET_SLOT "BOOT")
 set(KEEL_TARGET_RUNTIME "baremetal")
@@ -6,5 +6,6 @@ set(KEEL_TARGET_DIAG "none")
 set(KEEL_TARGET_LOG_LEVEL "NONE")
 set(KEEL_TARGET_ASSERT_TERSE ON)
 set(KEEL_TARGET_STACK_LIMIT 256)
+set(KEEL_TARGET_BOARD_MODULES "")
 set(KEEL_TARGET_DRIVERS "")
 set(KEEL_TARGET_MIDDLEWARE "")

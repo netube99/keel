@@ -1,9 +1,9 @@
-# AT-START-F437 V1.0 board: memory-map SSOT, AT32F437 MCU port, optional diagnosis and RTOS.
+# AT-START-F437 V1.0 board: multi-slot BOOT+APP, native FreeRTOS, QSPI NOR, ADC+DMA, hard-RT ISR.
 
 set(KEEL_BOARD_TAG "at_start_f437")
 set(KEEL_BOARD_LD_SRC "${KEEL_BOARD_DIR}/board.ld.S")
 # Optional board-module whitelist: top level appends KEEL_TARGET_BOARD_MODULES as bsp_<mod>.c.
-set(KEEL_BOARD_MODULE_NAMES "")
+set(KEEL_BOARD_MODULE_NAMES "io;adc_dma;qspi_nor;rt_irq")
 
 # Optional pyOCD flash target parameters (read by keel_firmware_add_flash_target()).
 set(PYOCD_PROBE_UID "" CACHE STRING "Optional CMSIS-DAP probe unique ID")

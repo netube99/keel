@@ -60,73 +60,18 @@
       }
     },
     {
-      "name": "demo_l021_blinky",
-      "displayName": "AT-START-L021 baremetal blinky (full Flash)",
+      "name": "demo_l021_lp_node",
+      "displayName": "AT-START-L021 baremetal low-power node (64 KB Flash / 9 KB SRAM)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "demo_at_start_l021",
-        "KEEL_TARGET": "demo_blinky"
+        "KEEL_TARGET": "demo_l021_node"
       },
       "vendor": {
         "keel": {
           "requires": {
             "tools": ["arm-none-eabi-gcc"],
             "submodules": ["third_party/at32l021_sdk", "third_party/segger_rtt"]
-          }
-        }
-      }
-    },
-    {
-      "name": "demo_l021_boot",
-      "displayName": "AT-START-L021 minimal boot slot (12 KB)",
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_l021",
-        "KEEL_TARGET": "demo_boot"
-      },
-      "vendor": {
-        "keel": {
-          "requires": {
-            "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32l021_sdk"]
-          }
-        }
-      }
-    },
-    {
-      "name": "demo_l021_rtos",
-      "displayName": "AT-START-L021 FreeRTOS app slot (52 KB, RTT)",
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_l021",
-        "KEEL_TARGET": "demo_rtos"
-      },
-      "vendor": {
-        "keel": {
-          "requires": {
-            "tools": ["arm-none-eabi-gcc"],
-            "submodules": [
-              "third_party/at32l021_sdk",
-              "third_party/freertos_kernel",
-              "third_party/segger_rtt"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "demo_f437_blinky",
-      "displayName": "AT-START-F437 baremetal blinky (full Flash)",
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_f437",
-        "KEEL_TARGET": "demo_blinky"
-      },
-      "vendor": {
-        "keel": {
-          "requires": {
-            "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32f435_437_sdk", "third_party/segger_rtt"]
           }
         }
       }
@@ -150,11 +95,11 @@
     },
     {
       "name": "demo_f437_rtos",
-      "displayName": "AT-START-F437 FreeRTOS app slot (4000 KB, RTT)",
+      "displayName": "AT-START-F437 FreeRTOS multi-resource hub (4000 KB APP slot, FPU, QSPI NOR, DMA)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "demo_at_start_f437",
-        "KEEL_TARGET": "demo_rtos"
+        "KEEL_TARGET": "demo_f437_hub"
       },
       "vendor": {
         "keel": {
@@ -175,10 +120,7 @@
     { "name": "host_tests_asan", "configurePreset": "host_tests_asan" },
     { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
     { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
-    { "name": "demo_l021_blinky", "configurePreset": "demo_l021_blinky" },
-    { "name": "demo_l021_boot", "configurePreset": "demo_l021_boot" },
-    { "name": "demo_l021_rtos", "configurePreset": "demo_l021_rtos" },
-    { "name": "demo_f437_blinky", "configurePreset": "demo_f437_blinky" },
+    { "name": "demo_l021_lp_node", "configurePreset": "demo_l021_lp_node" },
     { "name": "demo_f437_boot", "configurePreset": "demo_f437_boot" },
     { "name": "demo_f437_rtos", "configurePreset": "demo_f437_rtos" }
   ]

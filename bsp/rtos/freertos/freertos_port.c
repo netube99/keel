@@ -5,9 +5,6 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
-#if (configUSE_TIMERS == 1)
-#include "timers.h"
-#endif
 
 #include <stddef.h>
 
@@ -16,10 +13,6 @@ KEEL_STATIC_ASSERT(1000u % (uint32_t)configTICK_RATE_HZ == 0u,
 
 static StaticTask_t g_idle_task_tcb;
 static StackType_t g_idle_task_stack[configMINIMAL_STACK_SIZE];
-#if (configUSE_TIMERS == 1)
-static StaticTask_t g_timer_task_tcb;
-static StackType_t g_timer_task_stack[configTIMER_TASK_STACK_DEPTH];
-#endif
 
 uint32_t keel_tick_ms(void)
 {
@@ -40,7 +33,7 @@ void keel_delay_ms(uint32_t ms)
     vTaskDelay((TickType_t)ticks);
 }
 
-/* Reason: FreeRTOS static-allocation ABI hook symbols (fixed kernel names) */
+/* Reason: FreeRTOS static-allocation ABI hook symbol (fixed kernel name) */
 /* NOLINTNEXTLINE(readability-identifier-naming) */
 void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out_stack_buf,
                                    configSTACK_DEPTH_TYPE *out_stack_size)
@@ -49,18 +42,6 @@ void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out
     *out_stack_buf = g_idle_task_stack;
     *out_stack_size = (configSTACK_DEPTH_TYPE)configMINIMAL_STACK_SIZE;
 }
-
-#if (configUSE_TIMERS == 1)
-/* Reason: FreeRTOS static-allocation ABI hook symbol (fixed kernel name) */
-/* NOLINTNEXTLINE(readability-identifier-naming) */
-void vApplicationGetTimerTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out_stack_buf,
-                                    configSTACK_DEPTH_TYPE *out_stack_size)
-{
-    *out_tcb_buf = &g_timer_task_tcb;
-    *out_stack_buf = g_timer_task_stack;
-    *out_stack_size = (configSTACK_DEPTH_TYPE)configTIMER_TASK_STACK_DEPTH;
-}
-#endif
 
 #if (configCHECK_FOR_STACK_OVERFLOW > 0)
 /* Reason: FreeRTOS stack-overflow hook ABI name and non-const char * prototype */

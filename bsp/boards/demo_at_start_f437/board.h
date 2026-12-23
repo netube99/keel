@@ -1,37 +1,51 @@
 #ifndef BSP_BOARDS_DEMO_AT_START_F437_BOARD_H
 #define BSP_BOARDS_DEMO_AT_START_F437_BOARD_H
 
+#include <stdint.h>
+
 #include "board_memmap.h"
-#include "bsp/mcu/demo_at32f437/mcu_port.h"
 #include "core/err.h"
+#include "core/ringbuf.h"
 #include "core/types.h"
+#include "drivers/demo_nor_flash.h"
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
-/* AT-START-F437 V1.0 hardware pinout */
+/* Vendor-SDK-free board contracts for AT-START-F437 optional modules. */
 
 #define BOARD_TAG "at_start_f437"
 
-/* Heartbeat LED: LED2 on PD13 (active low on AT-START-F437 V1.0) */
-#define BOARD_HB_LED_PORT GPIOD
-#define BOARD_HB_LED_PIN GPIO_PINS_13
-#define BOARD_HB_LED_CLK CRM_GPIOD_PERIPH_CLOCK
-#define BOARD_HB_LED_ACTIVE_LOW true
+typedef struct
+{
+    uint16_t raw_vref;
+    uint16_t raw_temp;
+    uint16_t raw_vbat;
+} board_adc_triplet_t;
 
-/* Status LED: LED3 on PD14 (active low on AT-START-F437 V1.0) */
-#define BOARD_ST_LED_PORT GPIOD
-#define BOARD_ST_LED_PIN GPIO_PINS_14
-#define BOARD_ST_LED_CLK CRM_GPIOD_PERIPH_CLOCK
-#define BOARD_ST_LED_ACTIVE_LOW true
+typedef struct
+{
+    uint32_t isr_count;
+    uint32_t max_jitter_cycles;
+    uint32_t period_cycles;
+} board_rt_irq_stats_t;
 
-/** @brief Initialize board LEDs: status LED on, heartbeat LED off. */
-KEEL_NODISCARD keel_err_t board_led_init(void);
+typedef void (*board_adc_batch_cb_t)(void *ctx);
 
-/** @brief Toggle the heartbeat LED (LED2 on PD13). */
-void board_led_heartbeat_toggle(void);
+/** @brief Initialize QSPI1 (EN25QH128A) and return injected Zone A NOR ops + bus context. */
+KEEL_NODISCARD keel_err_t board_qspi_nor_init(const demo_nor_ops_t **out_ops, void **out_ctx);
+
+/** @brief Start TMR6 -> ADC1 -> DMA1 circular capture feeding a zero-copy ringbuf. */
+KEEL_NODISCARD keel_err_t board_adc_dma_start(keel_ringbuf_t *dst_rb,
+                                              board_adc_batch_cb_t on_batch_isr, void *ctx);
+
+/** @brief Start TMR7 above-syscall hard-RT ISR (Pri 2 < BASEPRI 5) + DWT cycle counter. */
+KEEL_NODISCARD keel_err_t board_rt_irq_start(void);
+
+/** @brief Snapshot hard-RT ISR count and worst-case cycle jitter. */
+void board_rt_irq_get_stats(board_rt_irq_stats_t *out_stats);
 
 #ifdef __cplusplus
 }

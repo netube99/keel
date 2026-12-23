@@ -1,0 +1,12 @@
+# High-complexity Cortex-M4F FreeRTOS hub: APP slot, multi-file target, FPU+libm, Zone A+B.
+set(KEEL_TARGET_VERSION "0.1.0")
+set(KEEL_TARGET_SLOT "APP")
+set(KEEL_TARGET_RUNTIME "freertos")
+set(KEEL_TARGET_DIAG "rtt")
+set(KEEL_TARGET_LOG_LEVEL "DEBUG")
+set(KEEL_TARGET_STACK_LIMIT 320)
+set(KEEL_TARGET_BOARD_MODULES "io;adc_dma;qspi_nor;rt_irq")
+set(KEEL_TARGET_DRIVERS "demo_nor_flash")
+set(KEEL_TARGET_MIDDLEWARE "demo_telemetry;rtos/demo_hub_svc")
+set(KEEL_TARGET_SRCS "${KEEL_TARGET_DIR}/dsp_task.c")
+set(KEEL_TARGET_LIBS "m")

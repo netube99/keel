@@ -31,11 +31,15 @@ set(AT32L021_DRV_DIR "${AT32L021_SDK_DIR}/libraries/drivers")
 
 add_library(at32l021_sdk STATIC
     ${AT32L021_CMSIS_DIR}/device_support/system_at32l021.c
+    ${AT32L021_DRV_DIR}/src/at32l021_adc.c
     ${AT32L021_DRV_DIR}/src/at32l021_crm.c
+    ${AT32L021_DRV_DIR}/src/at32l021_ertc.c
+    ${AT32L021_DRV_DIR}/src/at32l021_exint.c
     ${AT32L021_DRV_DIR}/src/at32l021_flash.c
     ${AT32L021_DRV_DIR}/src/at32l021_gpio.c
     ${AT32L021_DRV_DIR}/src/at32l021_misc.c
     ${AT32L021_DRV_DIR}/src/at32l021_pwc.c
+    ${AT32L021_DRV_DIR}/src/at32l021_scfg.c
     ${AT32L021_DRV_DIR}/src/at32l021_wdt.c
 )
 
@@ -62,8 +66,6 @@ endif()
 
 target_compile_options(at32l021_sdk PRIVATE -w)
 target_link_libraries(at32l021_sdk PRIVATE keel_arch_flags)
-
-set(KEEL_FREERTOS_PORT "ARM_CM0")
 
 include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/cortex_m.cmake")
 

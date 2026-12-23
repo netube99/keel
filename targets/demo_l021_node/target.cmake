@@ -1,0 +1,11 @@
+# Constrained Cortex-M0+ baremetal low-power node: 64 KB Flash / 9 KB SRAM envelope.
+set(KEEL_TARGET_VERSION "0.1.0")
+set(KEEL_TARGET_RUNTIME "baremetal")
+set(KEEL_TARGET_DIAG "rtt")
+set(KEEL_TARGET_LOG_LEVEL "INFO")
+set(KEEL_TARGET_LOG_LINE_SIZE 80)
+set(KEEL_TARGET_ASSERT_TERSE ON)
+set(KEEL_TARGET_STACK_LIMIT 256)
+set(KEEL_TARGET_BOARD_MODULES "io;adc;power")
+set(KEEL_TARGET_DRIVERS "")
+set(KEEL_TARGET_MIDDLEWARE "demo_telemetry")
