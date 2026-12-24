@@ -16,8 +16,14 @@ function(keel_mcu_add_cortex_m)
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_fault.c"
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_jump.c"
     )
-    if(NOT ARG_NO_SYSTICK AND "${KEEL_TARGET_RUNTIME}" STREQUAL "baremetal")
-        list(APPEND _cm_srcs "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c")
+    if(NOT ARG_NO_SYSTICK)
+        set(_systick_src "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c")
+        list(APPEND _cm_srcs "${_systick_src}")
+        if(NOT "${KEEL_TARGET_RUNTIME}" STREQUAL "baremetal")
+            set_source_files_properties("${_systick_src}" PROPERTIES
+                COMPILE_DEFINITIONS "KEEL_CORTEX_M_SYSTICK_NOOP=1"
+            )
+        endif()
     endif()
 
     target_sources(${ARG_TARGET}

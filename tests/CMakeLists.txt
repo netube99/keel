@@ -48,6 +48,13 @@ function(keel_add_host_test NAME)
 endfunction()
 
 add_subdirectory(keel)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/product/CMakeLists.txt")
-    add_subdirectory(product)
-endif()
+file(GLOB _keel_extra_test_dirs RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/*/CMakeLists.txt"
+)
+list(SORT _keel_extra_test_dirs)
+foreach(_cmake_file IN LISTS _keel_extra_test_dirs)
+    get_filename_component(_subdir "${_cmake_file}" DIRECTORY)
+    if(NOT "${_subdir}" STREQUAL "keel")
+        add_subdirectory("${_subdir}")
+    endif()
+endforeach()

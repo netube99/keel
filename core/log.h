@@ -22,6 +22,10 @@ typedef enum
 typedef void (*keel_log_write_fn_t)(const char *data, size_t len, const void *ctx);
 typedef bool (*keel_log_lock_fn_t)(void *ctx);
 typedef void (*keel_log_unlock_fn_t)(void *ctx);
+#ifndef KEEL_LOG_COMPILE_LEVEL
+#define KEEL_LOG_COMPILE_LEVEL KEEL_LOG_LEVEL_VAL_DEBUG
+#endif
+#if KEEL_LOG_COMPILE_LEVEL >= KEEL_LOG_LEVEL_VAL_ERROR
 /** Configure sink (startup, single-threaded); timestamps come from keel_tick_ms(). */
 void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx);
 /** Multi-task serialization hooks; false lock return drops the line. Register only after any
@@ -31,9 +35,6 @@ void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_f
 void keel_log_enter_panic_mode(keel_log_write_fn_t sink, const void *ctx);
 void keel_log_set_level(keel_log_level_t level);
 keel_log_level_t keel_log_get_level(void);
-#ifndef KEEL_LOG_COMPILE_LEVEL
-#define KEEL_LOG_COMPILE_LEVEL KEEL_LOG_LEVEL_VAL_DEBUG
-#endif
 /**
  * Supported subset: `%d %i %u %x %X %s %c %p %%`; optional `0` flag/width apply to integers
  * (`%s/%c/%p` ignore width), and `l` applies to integer conversions only.
@@ -45,6 +46,33 @@ void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, .
     __attribute__((format(printf, 3, 4)))
 #endif
     ;
+#else
+static inline void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx)
+{
+    (void)write_fn;
+    (void)ctx;
+}
+static inline void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn,
+                                     void *ctx)
+{
+    (void)lock_fn;
+    (void)unlock_fn;
+    (void)ctx;
+}
+static inline void keel_log_enter_panic_mode(keel_log_write_fn_t sink, const void *ctx)
+{
+    (void)sink;
+    (void)ctx;
+}
+static inline void keel_log_set_level(keel_log_level_t level)
+{
+    (void)level;
+}
+static inline keel_log_level_t keel_log_get_level(void)
+{
+    return KEEL_LOG_LEVEL_NONE;
+}
+#endif
 #if KEEL_LOG_COMPILE_LEVEL >= KEEL_LOG_LEVEL_VAL_ERROR
 #define KEEL_LOG_E(tag, ...) keel_log_printf(KEEL_LOG_LEVEL_ERROR, (tag), __VA_ARGS__)
 #else

@@ -59,7 +59,7 @@ if(NOT "${KEEL_BOARD}" STREQUAL "")
     if(NOT KEEL_TARGET_RUNTIME STREQUAL "baremetal" AND NOT KEEL_TARGET_RUNTIME STREQUAL "freertos")
         message(FATAL_ERROR "Unsupported KEEL_TARGET_RUNTIME='${KEEL_TARGET_RUNTIME}'.")
     endif()
-    if(NOT KEEL_TARGET_DIAG STREQUAL "rtt" AND NOT KEEL_TARGET_DIAG STREQUAL "none")
+    if(NOT KEEL_TARGET_DIAG STREQUAL "rtt" AND NOT KEEL_TARGET_DIAG STREQUAL "uart" AND NOT KEEL_TARGET_DIAG STREQUAL "none")
         message(FATAL_ERROR "Unsupported KEEL_TARGET_DIAG='${KEEL_TARGET_DIAG}'.")
     endif()
     if(NOT "${KEEL_TARGET_SLOT}" STREQUAL "" AND NOT KEEL_TARGET_SLOT MATCHES "^[A-Z0-9_]+$")
@@ -225,11 +225,13 @@ keel_add_layer_library(keel_middleware middleware "${_keel_mw_zone_a}")
 keel_add_layer_library(keel_middleware_rtos middleware "${_keel_mw_rtos}")
 keel_link_layer_dep(keel_middleware keel_drivers)
 keel_link_layer_dep(keel_middleware_rtos keel_middleware)
+set(_keel_rtos_lib "")
 if(KEEL_TARGET_RUNTIME STREQUAL "freertos")
-    if(NOT TARGET freertos_kernel)
-        message(FATAL_ERROR "KEEL_TARGET_RUNTIME=freertos requires board '${KEEL_BOARD}' to provide freertos_kernel.")
+    if(NOT TARGET keel_rtos)
+        message(FATAL_ERROR "KEEL_TARGET_RUNTIME=freertos requires board '${KEEL_BOARD}' to provide keel_rtos.")
     endif()
-    keel_link_layer_dep(keel_middleware_rtos freertos_kernel)
+    keel_link_layer_dep(keel_middleware_rtos keel_rtos)
+    set(_keel_rtos_lib keel_rtos)
 endif()
 
 add_executable(firmware "${KEEL_TARGET_DIR}/main.c" ${KEEL_TARGET_SRCS})
@@ -240,6 +242,7 @@ target_link_libraries(firmware
         keel_board
         keel_drivers
         keel_mcu
+        ${_keel_rtos_lib}
         ${KEEL_BOARD_LINK_LIBS}
         ${KEEL_TARGET_LIBS}
         keel_core

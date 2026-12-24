@@ -2,11 +2,21 @@
 #error "Define KEEL_CMSIS_HEADER via keel_mcu_add_cortex_m() before compiling cortex_m_systick.c"
 #endif
 
+#include "cortex_m.h"
+
+#if defined(KEEL_CORTEX_M_SYSTICK_NOOP)
+
+keel_err_t cortex_m_systick_init(void)
+{
+    return KEEL_OK;
+}
+
+#else
+
 #include KEEL_CMSIS_HEADER
 #include "bsp/keel_bsp.h"
 #include "core/assert.h"
 #include "core/port.h"
-#include "cortex_m.h"
 
 static volatile uint32_t g_tick_ms = 0u;
 
@@ -50,3 +60,5 @@ void keel_delay_ms(uint32_t ms)
         __WFI();
     }
 }
+
+#endif /* KEEL_CORTEX_M_SYSTICK_NOOP */
