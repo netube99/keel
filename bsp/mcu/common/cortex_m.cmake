@@ -40,4 +40,11 @@ function(keel_mcu_add_cortex_m)
         PRIVATE
             "KEEL_CMSIS_HEADER=\"${ARG_CMSIS_HEADER}\""
     )
+
+    # Pair with cortex_m_sections.ld.inc + --fatal-warnings so unmapped vendor sections fail
+    # at link time instead of silently inheriting .data Flash LMA.
+    target_link_options(${ARG_TARGET}
+        INTERFACE
+            -Wl,--orphan-handling=warn
+    )
 endfunction()

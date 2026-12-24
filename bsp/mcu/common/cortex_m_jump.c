@@ -46,7 +46,12 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
         NVIC->ICPR[i] = 0xFFFFFFFFu;
     }
 
-    /* Relocate VTOR and restore reset-state interrupt masks, fault enables, and FPU flags. */
+    /* Relocate VTOR and restore reset-state MPU, interrupt masks, fault enables, and FPU flags. */
+#if defined(__MPU_PRESENT) && (__MPU_PRESENT == 1U)
+    MPU->CTRL = 0u;
+    __DSB();
+    __ISB();
+#endif
     SCB->VTOR = vector_addr;
 #if defined(__FPU_USED) && (__FPU_USED == 1U)
     FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
