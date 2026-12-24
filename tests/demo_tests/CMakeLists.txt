@@ -1,0 +1,1 @@
+keel_add_host_test(demo_sensor_tests SRCS test_demo_sensor.c DRIVERS demo_sensor)

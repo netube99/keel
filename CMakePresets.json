@@ -58,12 +58,48 @@
           }
         }
       }
+    },
+    {
+      "name": "demo_boot",
+      "displayName": "QEMU MPS2-AN386 baremetal boot slot (32 KB)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_mps2_an386",
+        "KEEL_TARGET": "demo_boot"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/cmsis_6"]
+          }
+        }
+      }
+    },
+    {
+      "name": "demo_app",
+      "displayName": "QEMU MPS2-AN386 FreeRTOS app slot (224 KB, UART diag)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "demo_mps2_an386",
+        "KEEL_TARGET": "demo_app"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/cmsis_6", "third_party/freertos_kernel"]
+          }
+        }
+      }
     }
   ],
   "buildPresets": [
     { "name": "host_tests", "configurePreset": "host_tests" },
     { "name": "host_tests_asan", "configurePreset": "host_tests_asan" },
     { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
-    { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" }
+    { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
+    { "name": "demo_boot", "configurePreset": "demo_boot" },
+    { "name": "demo_app", "configurePreset": "demo_app" }
   ]
 }

@@ -4,3 +4,6 @@
 [submodule "third_party/segger_rtt"]
 	path = third_party/segger_rtt
 	url = https://github.com/SEGGERMicro/RTT.git
+[submodule "third_party/cmsis_6"]
+	path = third_party/cmsis_6
+	url = https://github.com/ARM-software/CMSIS_6.git

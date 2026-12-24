@@ -22,7 +22,9 @@ jobs:
             ninja-build \
             g++ \
             clang-format \
-            clang-tidy
+            clang-tidy \
+            gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi
 
       - name: Verify upstream keel skeleton purity
         if: github.repository == 'netube99/keel'
