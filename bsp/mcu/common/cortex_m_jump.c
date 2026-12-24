@@ -17,13 +17,14 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
     uint32_t initial_sp = 0u;
     uint32_t reset_handler = 0u;
 
-    /* Validate the target vector table before masking IRQs or touching any hardware. */
-    if ((vector_addr & 3u) == 0u)
+    /* Validate the target vector table (Cortex-M VTOR requires >= 128 B alignment) before
+     * masking IRQs or touching any hardware. */
+    if ((vector_addr & 0x7Fu) == 0u)
     {
         initial_sp = *(const uint32_t *)(uintptr_t)vector_addr;
         reset_handler = *(const uint32_t *)(uintptr_t)(vector_addr + 4u);
     }
-    if (((vector_addr & 3u) != 0u) || ((initial_sp & 7u) != 0u) ||
+    if (((vector_addr & 0x7Fu) != 0u) || ((initial_sp & 7u) != 0u) ||
         (initial_sp <= (uint32_t)(uintptr_t)_sram_start) ||
         (initial_sp > (uint32_t)(uintptr_t)_sram_end) || ((reset_handler & 1u) == 0u))
     {

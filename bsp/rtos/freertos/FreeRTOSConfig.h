@@ -3,10 +3,10 @@
 
 #include <stdint.h>
 
+#if !defined(KEEL_FREERTOS_PORT_POSIX)
 #include "bsp/keel_bsp.h"
+#endif
 #include "core/assert.h"
-#include "core/err.h"
-#include "core/types.h"
 
 #if defined(__has_include)
 #if __has_include("freertos_port_cfg.h")
@@ -62,9 +62,7 @@
 #define configSUPPORT_DYNAMIC_ALLOCATION        0
 
 #define configUSE_CO_ROUTINES                   0
-#ifndef configUSE_TIMERS
 #define configUSE_TIMERS                        0
-#endif
 
 #ifndef INCLUDE_vTaskPrioritySet
 #define INCLUDE_vTaskPrioritySet                0

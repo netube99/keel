@@ -14,9 +14,6 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Fetch opt-in demo MCU SDKs for reference board verification
-        run: git submodule update --init --checkout third_party/at32l021_sdk third_party/at32f435_437_sdk
-
       - name: Install toolchain and static analysis tools
         run: |
           sudo apt-get update
@@ -25,9 +22,7 @@ jobs:
             ninja-build \
             g++ \
             clang-format \
-            clang-tidy \
-            gcc-arm-none-eabi \
-            libnewlib-arm-none-eabi
+            clang-tidy
 
       - name: Verify upstream keel skeleton purity
         if: github.repository == 'netube99/keel'

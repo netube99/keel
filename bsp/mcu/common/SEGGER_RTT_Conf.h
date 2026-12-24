@@ -29,7 +29,13 @@
 #define SEGGER_RTT_MODE_DEFAULT             SEGGER_RTT_MODE_NO_BLOCK_SKIP
 #endif
 /* On ARMv7-M/7E-M, use monotonically clamped BASEPRI_MAX (never weakens an outer stricter
- * BASEPRI) with memory barriers. ARMv6-M uses vendor PRIMASK locking. */
+ * BASEPRI) with compiler memory clobbers. ARMv6-M uses vendor PRIMASK locking.
+ *
+ * NOTE: SEGGER_RTT_MAX_INTERRUPT_PRIORITY is a left-shifted hardware NVIC priority byte
+ * (prio << (8 - __NVIC_PRIO_BITS)), matching SEGGER defaults (0x20U = prio 2 on 4-bit NVIC).
+ * Boards running FreeRTOS with above-syscall hard-RT ISRs MUST override this in
+ * cfg/rtt/segger_rtt_board_cfg.h to match configMAX_SYSCALL_INTERRUPT_PRIORITY so RTT
+ * logging never masks above-syscall interrupts. */
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__)
 #ifndef SEGGER_RTT_MAX_INTERRUPT_PRIORITY
 #define SEGGER_RTT_MAX_INTERRUPT_PRIORITY   (0x20U)

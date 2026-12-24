@@ -16,7 +16,7 @@ function(keel_mcu_add_cortex_m)
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_fault.c"
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_jump.c"
     )
-    if(NOT ARG_NO_SYSTICK AND NOT "${KEEL_TARGET_RUNTIME}" STREQUAL "freertos")
+    if(NOT ARG_NO_SYSTICK AND "${KEEL_TARGET_RUNTIME}" STREQUAL "baremetal")
         list(APPEND _cm_srcs "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c")
     endif()
 

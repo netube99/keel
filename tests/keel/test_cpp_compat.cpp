@@ -1,3 +1,4 @@
+#include "bsp/keel_bsp.h"
 #include "core/assert.h"
 #include "core/crc.h"
 #include "core/err.h"
@@ -13,6 +14,8 @@
 #include <cstring>
 #include <type_traits>
 static_assert(sizeof(keel_fw_info_t) == 64, "keel_fw_info_t must remain exactly 64 bytes");
+static_assert(std::is_standard_layout_v<keel_bsp_fault_info_t>,
+              "keel_bsp_fault_info_t must stay C/C++ standard-layout compatible");
 static_assert(std::is_standard_layout_v<keel_ringbuf_t> &&
                   std::is_trivially_copyable_v<keel_ringbuf_t>,
               "keel_ringbuf_t must stay plain C-compatible fields");

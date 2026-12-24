@@ -24,11 +24,8 @@ Governing rules: [AGENTS.md](AGENTS.md) · [docs/ARCHITECTURE.md](docs/ARCHITECT
 ## Quick Start
 
 ```bash
-# Clone (optional vendor MCU SDKs marked update=none in .gitmodules are skipped by default)
+# Clone with submodules
 git clone --recursive https://github.com/netube99/keel.git
-
-# Optional: fetch reference MCU SDK(s) only when building demo hardware presets
-git submodule update --init --checkout third_party/at32l021_sdk third_party/at32f435_437_sdk
 
 # Run host unit & sanitizer tests
 cmake --preset <host_preset> && cmake --build --preset <host_preset>

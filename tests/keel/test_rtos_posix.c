@@ -57,6 +57,7 @@ static void rtos_sender_task(void *arg)
     }
     TEST_ASSERT(tick_ms == rtos_ms);
     tick_ms = keel_tick_ms();
+    keel_delay_ms(0u);
     keel_delay_ms(5u);
     TEST_ASSERT((uint32_t)(keel_tick_ms() - tick_ms) >= 5u);
     for (uint32_t i = 0u; i < RTOS_ITEMS; i++)

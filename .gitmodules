@@ -1,14 +1,6 @@
-[submodule "third_party/at32l021_sdk"]
-	path = third_party/at32l021_sdk
-	url = https://github.com/ArteryTek/AT32L021_Firmware_Library.git
-	update = none
 [submodule "third_party/freertos_kernel"]
 	path = third_party/freertos_kernel
 	url = https://github.com/FreeRTOS/FreeRTOS-Kernel.git
 [submodule "third_party/segger_rtt"]
 	path = third_party/segger_rtt
 	url = https://github.com/SEGGERMicro/RTT.git
-[submodule "third_party/at32f435_437_sdk"]
-	path = third_party/at32f435_437_sdk
-	url = https://github.com/ArteryTek/AT32F435_437_Firmware_Library.git
-	update = none

@@ -43,7 +43,7 @@ void keel_delay_ms(uint32_t ms)
 {
     uint32_t start_ms = g_tick_ms;
 
-    /* WFI cannot wake while PRIMASK is set; fail fast instead of deadlocking forever. */
+    /* SysTick_Handler cannot run while PRIMASK is set; fail fast instead of spinning forever. */
     KEEL_ASSERT(__get_PRIMASK() == 0u);
     while (!keel_tick_elapsed(start_ms, ms))
     {
