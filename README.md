@@ -19,7 +19,7 @@ Governing rules: [AGENTS.md](AGENTS.md) · [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 - `cmake` (>= 3.21), `ninja`, `python3`
 - Host C17/C++17 compiler (`gcc`/`clang`), `clang-format`, `clang-tidy`
-- Cross-compiler (`arm-none-eabi-gcc`) and flasher (`pyocd`) for hardware presets
+- Cross-compiler (`arm-none-eabi-gcc`) and `qemu-system-arm` (or hardware flasher such as `pyocd`) for embedded presets
 
 ## Quick Start
 
@@ -31,9 +31,13 @@ git clone --recursive https://github.com/netube99/keel.git
 cmake --preset <host_preset> && cmake --build --preset <host_preset>
 ctest --test-dir build/<host_preset> --output-on-failure
 
-# Build & flash an embedded target preset
-cmake --preset <board_preset> && cmake --build --preset <board_preset>
-cmake --build --preset <board_preset> --target flash
+# Build an embedded target preset (e.g. demo_boot / demo_app)
+cmake --preset demo_boot && cmake --build --preset demo_boot
+cmake --preset demo_app  && cmake --build --preset demo_app
+
+# Run the combined boot -> app demo in QEMU (MPS2-AN386 Cortex-M4F)
+qemu-system-arm -M mps2-an386 -nographic -monitor none -serial stdio \
+  -kernel build/demo_boot/firmware.elf -device loader,file=build/demo_app/firmware.elf
 ```
 
 ## Automated Quality Gates
