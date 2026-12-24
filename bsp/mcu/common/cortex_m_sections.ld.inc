@@ -47,7 +47,7 @@ SECTIONS
     *(.glue_7t)
     *(.vfp11_veneer)
     *(.v4_bx)
-    *(.eh_frame)
+    *(.eh_frame*)
     KEEP(*(.init))
     KEEP(*(.fini))
     . = ALIGN(4);
@@ -110,6 +110,8 @@ SECTIONS
     _sdata = .;
     *(.data)
     *(.data*)
+    *(.tm_clone_table)
+    *(.jcr)
     . = ALIGN(4);
     *(.ramfunc)
     *(.ramfunc*)
