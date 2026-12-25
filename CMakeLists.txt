@@ -6,7 +6,7 @@ set(KEEL_TARGET_SLOT "" CACHE STRING "Optional flash slot override (e.g. BOOT, A
 set(KEEL_SANITIZER "none" CACHE STRING "Host sanitizer mode: none, asan, or tsan")
 option(KEEL_HOST_FREERTOS "Include FreeRTOS POSIX port in host test builds" OFF)
 
-project(keel VERSION 0.1.0 LANGUAGES C ASM)
+project(keel VERSION 0.1.1 LANGUAGES C ASM)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)

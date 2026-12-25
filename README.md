@@ -54,7 +54,7 @@ python3 tools/check.py install-hooks          # Install git pre-commit hook (for
 
 ## Starting a Real Product from `keel`
 
-> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** (e.g. a release tarball from `https://github.com/netube99/keel/releases` or `git clone --branch v0.1.0 --depth 1 https://github.com/netube99/keel.git`, then re-initialize your product repo) rather than tracking `main` loosely, so every product can trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
+> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** (e.g. a release tarball from `https://github.com/netube99/keel/releases` or `git clone --branch v0.1.1 --depth 1 https://github.com/netube99/keel.git`, then re-initialize your product repo) rather than tracking `main` loosely, so every product can trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
 
 1. **Add your board & MCU port**: Create `bsp/mcu/<mcu>/` and `bsp/boards/<board>/` (`board_memmap.h` + `board.ld.S`) following [bsp/README.md](bsp/README.md).
 2. **Adapt platform infrastructure in place (when needed)**: Once bootstrapped into a product repo, you own the skeleton under the Tier 0/1/2 boundaries in [AGENTS.md](AGENTS.md) and [bsp/README.md](bsp/README.md) (`tools/check.py arch` enforces DAG/isolation without hard SLOC caps downstream; `--upstream` is for upstream `keel` CI).
