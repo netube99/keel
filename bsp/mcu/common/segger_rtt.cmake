@@ -21,6 +21,6 @@ if(NOT TARGET keel_segger_rtt)
     target_include_directories(keel_segger_rtt PUBLIC ${CMAKE_CURRENT_LIST_DIR})
     target_link_libraries(keel_segger_rtt
         PUBLIC segger_rtt keel_core
-        PRIVATE keel_arch_flags project_warnings
+        PRIVATE keel_arch_flags project_warnings project_base_stack_limit
     )
 endif()

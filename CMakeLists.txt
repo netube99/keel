@@ -8,6 +8,7 @@ set(KEEL_SANITIZER "none" CACHE STRING "Host sanitizer mode: none, asan, or tsan
 option(KEEL_HOST_FREERTOS "Include FreeRTOS POSIX port in host test builds" OFF)
 
 project(keel VERSION 0.1.1 LANGUAGES C ASM)
+add_library(keel_platform_flags INTERFACE)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -112,6 +113,7 @@ endif()
 
 if("${KEEL_BOARD}" STREQUAL "")
     add_library(keel_host_flags INTERFACE)
+    target_link_libraries(keel_platform_flags INTERFACE keel_host_flags)
     target_compile_definitions(keel_host_flags INTERFACE _POSIX_C_SOURCE=200809L)
     target_link_libraries(keel_host_flags INTERFACE keel_repro_flags)
     if(KEEL_SANITIZER STREQUAL "asan")
@@ -146,12 +148,10 @@ target_link_libraries(keel_core
     PRIVATE
         project_warnings
         project_base_stack_limit
+        keel_platform_flags
 )
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(keel_core PRIVATE -Wsign-conversion)
-endif()
-if("${KEEL_BOARD}" STREQUAL "")
-    target_link_libraries(keel_core PRIVATE keel_host_flags)
 endif()
 
 function(keel_add_layer_library NAME LAYER ENTRIES)
@@ -165,7 +165,7 @@ function(keel_add_layer_library NAME LAYER ENTRIES)
     endforeach()
     if(_srcs)
         add_library(${NAME} STATIC ${_srcs})
-        target_link_libraries(${NAME} PUBLIC keel_core PRIVATE project_warnings)
+        target_link_libraries(${NAME} PUBLIC keel_core PRIVATE project_warnings keel_platform_flags)
         if(LAYER STREQUAL "drivers")
             target_link_libraries(${NAME} PRIVATE project_base_stack_limit)
             target_compile_definitions(${NAME} PRIVATE KEEL_ZONE_A=1)
@@ -174,9 +174,6 @@ function(keel_add_layer_library NAME LAYER ENTRIES)
             if(NAME STREQUAL "keel_middleware")
                 target_compile_definitions(${NAME} PRIVATE KEEL_ZONE_A=1)
             endif()
-        endif()
-        if(TARGET keel_arch_flags)
-            target_link_libraries(${NAME} PRIVATE keel_arch_flags)
         endif()
     else()
         add_library(${NAME} INTERFACE)
@@ -205,10 +202,10 @@ endif()
 
 # --- Firmware build ---
 include("${KEEL_BOARD_DIR}/board.cmake")
+target_link_libraries(keel_platform_flags INTERFACE keel_arch_flags)
 include("${CMAKE_SOURCE_DIR}/cmake/fw_meta.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/firmware.cmake")
 
-target_link_libraries(keel_core PRIVATE keel_arch_flags)
 target_include_directories(keel_core PUBLIC ${FW_META_GEN_DIR})
 add_dependencies(keel_core fw_meta_update)
 
@@ -251,6 +248,9 @@ foreach(_btgt keel_mcu keel_board ${_keel_rtos_lib})
 endforeach()
 
 add_executable(firmware "${KEEL_TARGET_DIR}/main.c" ${KEEL_TARGET_SRCS})
+if(COMMAND keel_target_configure)
+    keel_target_configure()
+endif()
 target_link_libraries(firmware
     PRIVATE
         keel_middleware_rtos
@@ -266,9 +266,6 @@ target_link_libraries(firmware
         project_task_stack_limit
         keel_arch_flags
 )
-if(COMMAND keel_target_configure)
-    keel_target_configure()
-endif()
 
 keel_preprocess_ld(KEEL_BOARD_LD "${KEEL_BOARD_LD_SRC}")
 target_link_options(firmware PRIVATE

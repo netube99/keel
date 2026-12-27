@@ -9,6 +9,7 @@ if(NOT TARGET keel_newlib_noheap)
         PRIVATE
             keel_arch_flags
             project_warnings
+            project_base_stack_limit
     )
 
     # Wrap both direct libc heap calls and newlib reentrant (_r) variants: any heap use is a
