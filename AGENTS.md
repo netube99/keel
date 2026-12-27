@@ -56,3 +56,4 @@ python3 tools/check.py ci [--strict]           # Full -Werror build matrix, ctes
 ```
 
 - Passing `check.py ci` (plus `arch --upstream` upstream) is a mandatory floor, not proof of sound design; report any `SKIP`ped presets explicitly (`ci --strict` for full-matrix claims) and distinguish compile/host-test checks from on-target hardware verification.
+- **Commit format (Conventional Commits 1.0.0)**: Use `<type>(<scope>): <concise summary>` (`feat`, `fix`, `refactor`, `perf`, `test`, `build`, `ci`, `docs`, `chore`; optional `!` for breaking changes; scopes follow layers/subsystems such as `core`, `bsp`, `rtos`, `drivers`, `build`, `tools`, `tests`, `docs`, `arch`; no trailing period). For non-trivial changes, leave a blank line, list concise per-module bullets explaining **what & why**, and finish with a `Verification:` / `验证：` section recording actual gates run, any `SKIP`s, and host/QEMU vs on-target hardware coverage.
