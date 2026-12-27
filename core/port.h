@@ -9,6 +9,8 @@ extern "C"
 /*
  * Five timebase/IRQ port primitives: declared in core/, implemented by bsp/ (link-time
  * contract). Keeps Zone A free of RTOS/vendor headers; missing implementations fail link.
+ * Note: keel_irq_save() masks ALL interrupts (PRIMASK on Cortex-M, required for WFI & CM0+);
+ * keep sections O(1) short and use native RTOS taskENTER_CRITICAL() (BASEPRI) in Zone B.
  */
 uint32_t keel_irq_save(void);
 void keel_irq_restore(uint32_t state);

@@ -138,12 +138,14 @@ if(NOT "${KEEL_TARGET_LOG_LEVEL}" STREQUAL "NONE")
 endif()
 
 add_library(keel_core STATIC ${KEEL_CORE_SRCS})
+target_compile_definitions(keel_core PRIVATE KEEL_ZONE_A=1)
 target_include_directories(keel_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(keel_core
     PUBLIC
         keel_target_policy
     PRIVATE
         project_warnings
+        project_base_stack_limit
 )
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(keel_core PRIVATE -Wsign-conversion)
@@ -164,6 +166,15 @@ function(keel_add_layer_library NAME LAYER ENTRIES)
     if(_srcs)
         add_library(${NAME} STATIC ${_srcs})
         target_link_libraries(${NAME} PUBLIC keel_core PRIVATE project_warnings)
+        if(LAYER STREQUAL "drivers")
+            target_link_libraries(${NAME} PRIVATE project_base_stack_limit)
+            target_compile_definitions(${NAME} PRIVATE KEEL_ZONE_A=1)
+        else()
+            target_link_libraries(${NAME} PRIVATE project_task_stack_limit)
+            if(NAME STREQUAL "keel_middleware")
+                target_compile_definitions(${NAME} PRIVATE KEEL_ZONE_A=1)
+            endif()
+        endif()
         if(TARGET keel_arch_flags)
             target_link_libraries(${NAME} PRIVATE keel_arch_flags)
         endif()
@@ -235,6 +246,9 @@ if(KEEL_TARGET_RUNTIME STREQUAL "freertos")
     keel_link_layer_dep(keel_middleware_rtos keel_rtos)
     set(_keel_rtos_lib keel_rtos)
 endif()
+foreach(_btgt keel_mcu keel_board ${_keel_rtos_lib})
+    target_link_libraries(${_btgt} PRIVATE project_base_stack_limit)
+endforeach()
 
 add_executable(firmware "${KEEL_TARGET_DIR}/main.c" ${KEEL_TARGET_SRCS})
 target_link_libraries(firmware
@@ -249,8 +263,12 @@ target_link_libraries(firmware
         ${KEEL_TARGET_LIBS}
         keel_core
         project_warnings
+        project_task_stack_limit
         keel_arch_flags
 )
+if(COMMAND keel_target_configure)
+    keel_target_configure()
+endif()
 
 keel_preprocess_ld(KEEL_BOARD_LD "${KEEL_BOARD_LD_SRC}")
 target_link_options(firmware PRIVATE

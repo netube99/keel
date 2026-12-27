@@ -26,7 +26,7 @@
 _Static_assert((BOARD_BOOT_ORIGIN & (KEEL_VTOR_ALIGN - 1U)) == 0U, "BOOT VTOR alignment");
 _Static_assert((BOARD_APP_ORIGIN & (KEEL_VTOR_ALIGN - 1U)) == 0U, "APP VTOR alignment");
 _Static_assert((BOARD_BOOT_ORIGIN + BOARD_BOOT_SIZE) <= BOARD_APP_ORIGIN, "BOOT/APP overlap");
-_Static_assert((BOARD_RAM_FAULT_ORIGIN & 31U) == 0U, "RAM_FAULT must be 32-byte aligned");
+_Static_assert((BOARD_RAM_FAULT_ORIGIN & 63U) == 0U, "RAM_FAULT must be 64-byte aligned");
 #endif
 
 #endif /* BSP_BOARDS_DEMO_MPS2_AN386_BOARD_MEMMAP_H */

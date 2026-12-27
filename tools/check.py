@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SELF_DIRS = ("targets", "middleware", "core", "drivers", "bsp", "tests")
-C_EXTENSIONS = {".c", ".h", ".cpp"}
+C_EXTENSIONS = {".c", ".h", ".cpp", ".hpp"}
 ARCH_EXTENSIONS = C_EXTENSIONS
 
 COMMENT_OR_STR_RE = re.compile(
@@ -56,7 +56,7 @@ BUDGETS = {
 }
 FILE_CAPS = (("core/*.h", 10), ("bsp/keel_*.h", 2), ("cmake/*.cmake", 5))
 SKIP_DIRS = {".git", "build", "third_party", "tmp", ".cache", "__pycache__"}
-COUNT_SUFFIXES = {".c", ".h", ".cpp", ".py", ".cmake", ".inc"}
+COUNT_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".py", ".cmake", ".inc"}
 
 @dataclass(frozen=True)
 class Preset:
@@ -252,7 +252,7 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             return "targets/<t>/ isolation (cross-target includes are forbidden)"
         if inc.startswith(("bsp/keel_", "bsp/bsp_", "bsp/mcu/common/")):
             return None
-        return None if no_slash else "targets/<t>/ rules"
+        return None if (inc in ("board.h", "board_memmap.h") or rtos_hdr) else "targets/<t>/ rules"
     if layer == "tests":
         if inc.startswith("targets/"):
             return "tests/ isolation (targets/ includes are forbidden)"
@@ -503,7 +503,8 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
     return 0
 
 # --- stack / hooks
-def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False) -> int:
+def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False,
+              fail_dynamic: bool = False) -> int:
     search_root, by_subdir = ROOT / "build", True
     if preset_name is not None:
         presets = {preset.name: preset for preset in discover_presets()}
@@ -537,11 +538,16 @@ def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False) 
                         pass
                 grouped.setdefault(group, set()).add((int(size), kind, f"{Path(src).name}:{lineno} {func}"))
     limit = max(1, top_n)
+    dyn_hits: list[str] = []
     for group in sorted(grouped):
         records = sorted(grouped[group], key=lambda record: (-record[0], record[2]))
+        dyn_hits.extend(f"{group}: {loc} [{kind}]" for _, kind, loc in records if "dynamic" in kind)
         print(f"[stack] {group}: Top {min(limit, len(records))} of {len(records)} functions:")
         for size, kind, loc in records[:limit]:
             print(f"  {size:5d} B  [{kind:<15}]  {loc}")
+    if fail_dynamic and dyn_hits:
+        print("\n".join(f"[stack] FAIL dynamic frame: {h}" for h in dyn_hits), file=sys.stderr)
+        return 1
     return 0
 
 def install_hooks() -> int:
@@ -557,9 +563,7 @@ def install_hooks() -> int:
 
 # --- ci / all
 def run_ci(strict: bool = False, jobs: int = 0) -> int:
-    rc = run_format(check_only=True)
-    if rc == 0:
-        rc = run_arch()
+    rc = run_format(check_only=True) or run_arch()
     if rc != 0:
         return rc
     presets = discover_presets()
@@ -593,20 +597,11 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
     rc = run_lint(werror=True, jobs=jobs)
     if skipped:
         tag = "PARTIAL PASS" if rc == 0 else "WARN"
-        print(
-            f"[ci] {tag}: {len(eligible)}/{len(presets)} presets executed, "
-            f"{len(skipped)} skipped ({', '.join(skipped)}); use --strict for full CI",
-            file=sys.stderr,
-        )
+        print(f"[ci] {tag}: {len(eligible)}/{len(presets)} presets, skipped: {', '.join(skipped)}", file=sys.stderr)
     return rc
 
 def run_all() -> int:
-    rc = run_format(check_only=True)
-    if rc == 0:
-        rc = run_arch()
-    if rc == 0:
-        rc = run_lint(werror=True)
-    return rc
+    return run_format(check_only=True) or run_arch() or run_lint(werror=True)
 
 # --- CLI
 def main() -> int:
@@ -630,6 +625,7 @@ def main() -> int:
     p_stack.add_argument("--preset", default=None, help="CMake preset to scan")
     p_stack.add_argument("--top", type=int, default=10, help="Functions shown per preset")
     p_stack.add_argument("--include-tests", action="store_true", help="Include tests/ functions")
+    p_stack.add_argument("--fail-dynamic", action="store_true", help="Fail on dynamic stack frames")
     sub.add_parser("install-hooks", help="Install git pre-commit hook")
     args = parser.parse_args()
     dispatch = {
@@ -638,7 +634,7 @@ def main() -> int:
         "lint": lambda: run_lint(args.preset, not args.no_werror, args.jobs),
         "all": run_all,
         "ci": lambda: run_ci(args.strict, args.jobs),
-        "stack": lambda: run_stack(args.preset, args.top, args.include_tests),
+        "stack": lambda: run_stack(args.preset, args.top, args.include_tests, args.fail_dynamic),
         "install-hooks": install_hooks,
     }
     return dispatch[args.command]()

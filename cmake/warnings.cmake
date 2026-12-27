@@ -10,9 +10,12 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         "-fdebug-prefix-map=${CMAKE_SOURCE_DIR}=."
         "-fmacro-prefix-map=${CMAKE_BINARY_DIR}=."
         "-fdebug-prefix-map=${CMAKE_BINARY_DIR}=."
+        $<$<AND:$<C_COMPILER_ID:GNU>,$<COMPILE_LANGUAGE:C,CXX>>:-fstack-usage>
     )
 endif()
 add_library(project_warnings INTERFACE)
+add_library(project_base_stack_limit INTERFACE)
+add_library(project_task_stack_limit INTERFACE)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(project_warnings INTERFACE
         -Wall
@@ -42,22 +45,33 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             -Wcast-align=strict
             -Wlogical-op
             -Wduplicated-cond
-            -fstack-usage
         )
         if(NOT DEFINED KEEL_SANITIZER OR KEEL_SANITIZER STREQUAL "none")
             if(NOT "${KEEL_STACK_USAGE_LIMIT}" STREQUAL "")
-                target_compile_options(project_warnings INTERFACE
+                target_compile_options(project_base_stack_limit INTERFACE
+                    "-Werror=stack-usage=${KEEL_STACK_USAGE_LIMIT}"
+                )
+                target_compile_options(project_task_stack_limit INTERFACE
                     "-Werror=stack-usage=${KEEL_STACK_USAGE_LIMIT}"
                 )
             elseif(CMAKE_CROSSCOMPILING)
-                set(_keel_non_debug_stack_limit "320")
+                set(_keel_task_lim "320")
                 if(DEFINED KEEL_TARGET_STACK_LIMIT AND NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL "")
-                    set(_keel_non_debug_stack_limit "${KEEL_TARGET_STACK_LIMIT}")
+                    set(_keel_task_lim "${KEEL_TARGET_STACK_LIMIT}")
                 endif()
-                math(EXPR _keel_debug_stack_limit "${_keel_non_debug_stack_limit} * 2")
-                target_compile_options(project_warnings INTERFACE
-                    $<$<CONFIG:Debug>:-Werror=stack-usage=${_keel_debug_stack_limit}>
-                    $<$<NOT:$<CONFIG:Debug>>:-Werror=stack-usage=${_keel_non_debug_stack_limit}>
+                set(_keel_base_lim "320")
+                if(_keel_task_lim LESS 320)
+                    set(_keel_base_lim "${_keel_task_lim}")
+                endif()
+                math(EXPR _keel_task_dbg "${_keel_task_lim} * 2")
+                math(EXPR _keel_base_dbg "${_keel_base_lim} * 2")
+                target_compile_options(project_base_stack_limit INTERFACE
+                    $<$<CONFIG:Debug>:-Werror=stack-usage=${_keel_base_dbg}>
+                    $<$<NOT:$<CONFIG:Debug>>:-Werror=stack-usage=${_keel_base_lim}>
+                )
+                target_compile_options(project_task_stack_limit INTERFACE
+                    $<$<CONFIG:Debug>:-Werror=stack-usage=${_keel_task_dbg}>
+                    $<$<NOT:$<CONFIG:Debug>>:-Werror=stack-usage=${_keel_task_lim}>
                 )
             endif()
         endif()

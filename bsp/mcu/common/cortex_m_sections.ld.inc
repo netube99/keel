@@ -141,7 +141,7 @@ SECTIONS
   /* Fault blackbox pinned at the top of physical SRAM; identical across boot/app slots. */
   .ram_fault (NOLOAD) :
   {
-    . = ALIGN(32);
+    . = ALIGN(64);
     _sram_fault = .;
     KEEP(*(.ram_fault))
     KEEP(*(.ram_fault*))
@@ -177,7 +177,9 @@ SECTIONS
 /* Link-time invariants: vector alignment, fault blackbox, strong HardFault, stack bounds. */
 ASSERT(((ORIGIN(FLASH) & (KEEL_VTOR_ALIGN - 1)) == 0) &&
        ((ADDR(.isr_vector) & (KEEL_VTOR_ALIGN - 1)) == 0), "vector table violates KEEL_VTOR_ALIGN")
-ASSERT((ADDR(.ram_fault) & 31) == 0, ".ram_fault must be 32-byte aligned")
+ASSERT(((LENGTH(RAM_FAULT) & (LENGTH(RAM_FAULT) - 1)) == 0) &&
+       ((ADDR(.ram_fault) & (LENGTH(RAM_FAULT) - 1)) == 0),
+       ".ram_fault must be naturally aligned to its power-of-two size")
 ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
 ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
 ASSERT(_Min_Stack_Size >= 384, "_Min_Stack_Size must be at least 384 B for fault stack recovery")

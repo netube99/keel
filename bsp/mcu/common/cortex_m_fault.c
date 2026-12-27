@@ -40,7 +40,7 @@ typedef struct
 
 KEEL_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit inside 64 B RAM_FAULT");
 
-static fault_record_t g_fault_rec KEEL_USED KEEL_SECTION(".ram_fault");
+static fault_record_t g_fault_rec KEEL_USED KEEL_ALIGNED(64) KEEL_SECTION(".ram_fault");
 static volatile uint32_t g_fault_state = 0u;
 
 KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_EXCEPTION == 1u, "HardFault asm expects 1");
@@ -83,10 +83,7 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
     g_fault_rec.sp = sp;
     g_fault_rec.line = line;
     g_fault_rec.err = err;
-    for (uint32_t i = 0u; i < KEEL_BSP_FAULT_AUX_COUNT; i++)
-    {
-        g_fault_rec.aux[i] = 0u;
-    }
+    memset(g_fault_rec.aux, 0, sizeof(g_fault_rec.aux));
 #if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
     if (is_exc)
     {
@@ -141,7 +138,8 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
                   (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u);
 #if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
     if ((fault_type == (uint32_t)KEEL_BSP_FAULT_EXCEPTION) &&
-        ((SCB->CFSR & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) != 0u))
+        ((SCB->CFSR & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk | SCB_CFSR_MLSPERR_Msk |
+                       SCB_CFSR_LSPERR_Msk)) != 0u))
     {
         frame_valid = false;
     }
@@ -160,7 +158,16 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
    an overflowed or corrupted stack cannot Lockup NMI or HardFault before saving the record. */
 static __attribute__((naked)) KEEL_USED void cortex_m_exc_entry(void)
 {
-    __asm volatile("movs r2, #4\n"
+    __asm volatile("cpsid i\n"
+#if defined(__FPU_USED) && (__FPU_USED == 1U)
+                   "ldr  r2, =0xE000EF34\n"
+                   "ldr  r3, [r2]\n"
+                   "bic  r3, r3, #1\n"
+                   "str  r3, [r2]\n"
+                   "dsb  sy\n"
+                   "isb  sy\n"
+#endif
+                   "movs r2, #4\n"
                    "tst  r0, r2\n"
                    "beq  1f\n"
                    "mrs  r0, psp\n"
@@ -215,10 +222,7 @@ static bool fault_read_impl(keel_bsp_fault_info_t *out_info, bool clear_record)
         out_info->ra = g_fault_rec.lr;
         out_info->sp = g_fault_rec.sp;
         out_info->status = g_fault_rec.psr;
-        for (uint32_t i = 0u; i < KEEL_BSP_FAULT_AUX_COUNT; i++)
-        {
-            out_info->aux[i] = g_fault_rec.aux[i];
-        }
+        memcpy(out_info->aux, g_fault_rec.aux, sizeof(out_info->aux));
         out_info->err = (keel_err_t)g_fault_rec.err;
     }
 
