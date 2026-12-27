@@ -8,20 +8,19 @@
 #define KEEL_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
 namespace keel
 {
-template <typename T, size_t N> constexpr size_t array_size(T (&)[N])
-{
-    return N;
-}
+template <typename T, size_t N> char (&array_size_helper(const T (&)[N]))[N];
 } // namespace keel
-#define KEEL_ARRAY_SIZE(arr) keel::array_size(arr)
+#define KEEL_ARRAY_SIZE(arr) sizeof(::keel::array_size_helper(arr))
 #else
 #define KEEL_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
-#define KEEL_MUST_BE_ARRAY(arr)                                                                   \
-    ((int)sizeof(struct {                                                                         \
-        int check[__builtin_types_compatible_p(__typeof__(arr), __typeof__(&(arr)[0])) ? -1 : 0]; \
-    }))
-/* Element count of a true array; pointer arguments fail to compile. */
-#define KEEL_ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]) + KEEL_MUST_BE_ARRAY(arr))
+/* Element count of a true array; pointer arguments fail to compile (ISO C17 pedantic-clean). */
+#define KEEL_ARRAY_SIZE(arr)                                                                    \
+    ((sizeof(arr) / sizeof((arr)[0])) +                                                         \
+     ((size_t)0u * sizeof(struct {                                                              \
+          int dummy;                                                                            \
+          _Static_assert(!__builtin_types_compatible_p(__typeof__(arr), __typeof__(&(arr)[0])), \
+                         "KEEL_ARRAY_SIZE requires an array");                                  \
+      })))
 #endif
 KEEL_STATIC_ASSERT(CHAR_BIT == 8, "keel requires 8-bit char targets (CHAR_BIT == 8)");
 #ifndef KEEL_UNUSED

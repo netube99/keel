@@ -13,6 +13,7 @@
 #define APP_TAG "app"
 #define APP_TASK_STACK_WORDS 256u
 #define APP_SAMPLE_PERIOD_MS 100u
+#define APP_WATCHDOG_TIMEOUT_MS 2000u
 
 static StaticTask_t g_app_task_tcb;
 static StackType_t g_app_task_stack[APP_TASK_STACK_WORDS];
@@ -35,17 +36,16 @@ static void app_task(void *arg)
     uint32_t seq = 0u;
 
     (void)arg;
-    /* Register blocking RTOS log lock only after the scheduler has started. */
-    keel_log_set_lock(app_log_lock, app_log_unlock, g_log_mutex);
-
     for (;;)
     {
         int32_t centi_c = 0;
         keel_err_t err = demo_sensor_read_centi_c(&g_sensor, &centi_c);
         if (err == KEEL_OK)
         {
-            KEEL_LOG_I(APP_TAG, "sample=%lu temp=%ld.%02ldC", (unsigned long)seq,
-                       (long)(centi_c / 100), (long)(centi_c % 100));
+            uint32_t mag = (centi_c < 0) ? (0u - (uint32_t)centi_c) : (uint32_t)centi_c;
+            KEEL_LOG_I(APP_TAG, "sample=%lu temp=%s%lu.%02luC", (unsigned long)seq,
+                       (centi_c < 0) ? "-" : "", (unsigned long)(mag / 100u),
+                       (unsigned long)(mag % 100u));
         }
         else
         {
@@ -62,7 +62,8 @@ int main(void)
     const keel_fw_info_t *fw = keel_fw_info_get();
     keel_bsp_fault_info_t fault;
 
-    if ((keel_bsp_clock_init() != KEEL_OK) || (keel_bsp_diag_init() != KEEL_OK))
+    if ((keel_bsp_clock_init() != KEEL_OK) || (keel_bsp_diag_init() != KEEL_OK) ||
+        (keel_bsp_watchdog_init(APP_WATCHDOG_TIMEOUT_MS) != KEEL_OK))
     {
         keel_bsp_fatal(KEEL_ERR_FAIL);
     }
@@ -73,8 +74,9 @@ int main(void)
 
     if (keel_bsp_last_fault(&fault))
     {
-        KEEL_LOG_W(APP_TAG, "prev fault type=%u pc=0x%08lX line=%lu err=%s", (unsigned)fault.type,
-                   (unsigned long)fault.pc, (unsigned long)fault.line, keel_err_str(fault.err));
+        KEEL_LOG_W(APP_TAG, "prev fault type=%u pc=0x%08lX ra=0x%08lX line=%lu err=%s",
+                   (unsigned)fault.type, (unsigned long)fault.pc, (unsigned long)fault.ra,
+                   (unsigned long)fault.line, keel_err_str(fault.err));
     }
 
     if (demo_sensor_init(&g_sensor, bsp_demo_sensor_ops(), 2u) != KEEL_OK)
@@ -84,6 +86,8 @@ int main(void)
 
     g_log_mutex = xSemaphoreCreateMutexStatic(&g_log_mutex_buf);
     KEEL_ASSERT(g_log_mutex != NULL);
+    /* Register blocking RTOS log lock after pre-scheduler logs and before starting tasks. */
+    keel_log_set_lock(app_log_lock, app_log_unlock, g_log_mutex);
 
     KEEL_ASSERT(xTaskCreateStatic(app_task, "app", APP_TASK_STACK_WORDS, NULL,
                                   tskIDLE_PRIORITY + 1u, g_app_task_stack,

@@ -28,7 +28,7 @@ void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
 
 typedef void (*isr_fn_t)(void);
 
-KEEL_USED KEEL_SECTION(".isr_vector") const isr_fn_t g_pfnVectors[16] = {
+KEEL_USED KEEL_SECTION(".isr_vector") const isr_fn_t g_pfnVectors[18] = {
     (isr_fn_t)(uintptr_t)&_estack,
     Reset_Handler,
     NMI_Handler,
@@ -45,6 +45,8 @@ KEEL_USED KEEL_SECTION(".isr_vector") const isr_fn_t g_pfnVectors[16] = {
     0,
     PendSV_Handler,
     SysTick_Handler,
+    Default_Handler,
+    Default_Handler,
 };
 
 void Default_Handler(void)
@@ -60,19 +62,21 @@ void Reset_Handler(void)
     const uint32_t *src = _sidata;
     uint32_t *dst = _sdata;
 
-    /* Enable CP10/CP11 full access for Cortex-M4F hard-float ABI. */
+    /* Point VTOR at this image's vector table (supports standalone debugger launch) and enable
+     * CP10/CP11 full access for Cortex-M4F hard-float ABI. */
+    SCB->VTOR = (uint32_t)(uintptr_t)g_pfnVectors;
     SCB->CPACR |= (0xFu << 20u);
     __DSB();
     __ISB();
 
-    while (dst < _edata)
+    while ((uintptr_t)dst < (uintptr_t)_edata)
     {
         *dst = *src;
         dst++;
         src++;
     }
     dst = _sbss;
-    while (dst < _ebss)
+    while ((uintptr_t)dst < (uintptr_t)_ebss)
     {
         *dst = 0u;
         dst++;

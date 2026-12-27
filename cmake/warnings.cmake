@@ -54,8 +54,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                 if(DEFINED KEEL_TARGET_STACK_LIMIT AND NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL "")
                     set(_keel_non_debug_stack_limit "${KEEL_TARGET_STACK_LIMIT}")
                 endif()
+                math(EXPR _keel_debug_stack_limit "${_keel_non_debug_stack_limit} * 2")
                 target_compile_options(project_warnings INTERFACE
-                    $<$<CONFIG:Debug>:-Werror=stack-usage=640>
+                    $<$<CONFIG:Debug>:-Werror=stack-usage=${_keel_debug_stack_limit}>
                     $<$<NOT:$<CONFIG:Debug>>:-Werror=stack-usage=${_keel_non_debug_stack_limit}>
                 )
             endif()

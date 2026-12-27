@@ -92,6 +92,26 @@
           }
         }
       }
+    },
+    {
+      "name": "demo_app_rtt",
+      "displayName": "QEMU MPS2-AN386 FreeRTOS app slot (224 KB, SEGGER RTT diag)",
+      "inherits": "demo_app",
+      "cacheVariables": {
+        "KEEL_TARGET_DIAG": "rtt"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": [
+              "third_party/cmsis_6",
+              "third_party/freertos_kernel",
+              "third_party/segger_rtt"
+            ]
+          }
+        }
+      }
     }
   ],
   "buildPresets": [
@@ -100,6 +120,7 @@
     { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
     { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
     { "name": "demo_boot", "configurePreset": "demo_boot" },
-    { "name": "demo_app", "configurePreset": "demo_app" }
+    { "name": "demo_app", "configurePreset": "demo_app" },
+    { "name": "demo_app_rtt", "configurePreset": "demo_app_rtt" }
   ]
 }

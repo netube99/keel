@@ -15,3 +15,11 @@ target_link_libraries(keel_board
         keel_arch_flags
         project_warnings
 )
+if(KEEL_TARGET_DIAG STREQUAL "rtt")
+    include("${CMAKE_SOURCE_DIR}/bsp/mcu/common/segger_rtt.cmake")
+    target_compile_definitions(keel_board PRIVATE BOARD_DIAG_RTT=1)
+    target_link_libraries(keel_board PRIVATE keel_segger_rtt)
+    list(APPEND KEEL_BOARD_LINK_LIBS keel_segger_rtt)
+elseif(KEEL_TARGET_DIAG STREQUAL "uart")
+    target_compile_definitions(keel_board PRIVATE BOARD_DIAG_UART=1)
+endif()

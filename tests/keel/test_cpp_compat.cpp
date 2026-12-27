@@ -21,7 +21,7 @@ static_assert(std::is_standard_layout_v<keel_ringbuf_t> &&
               "keel_ringbuf_t must stay plain C-compatible fields");
 static_assert(sizeof(keel_ringbuf_t) == (sizeof(uint8_t *) + (3u * sizeof(std::size_t))),
               "keel_ringbuf_t layout must match C17");
-static const int k_array_probe[7] = {0, 1, 2, 3, 4, 5, 6};
+static constexpr int k_array_probe[7] = {0, 1, 2, 3, 4, 5, 6};
 static_assert(KEEL_ARRAY_SIZE(k_array_probe) == 7u, "KEEL_ARRAY_SIZE must count arrays in C++17");
 int main()
 {
@@ -30,6 +30,8 @@ int main()
     uint32_t crc = KEEL_CRC32_INIT;
     keel_ringbuf_t rb{};
     const keel_fw_info_t *info = keel_fw_info_get();
+    static_assert(KEEL_ARRAY_SIZE(info->target) == 16u,
+                  "KEEL_ARRAY_SIZE must stay unevaluated on member arrays in C++17");
     TEST_ASSERT((rb.buf == nullptr) && (rb.mask == 0u) && (rb.head == 0u) && (rb.tail == 0u));
     TEST_ASSERT(keel_ringbuf_init(&rb, storage, sizeof(storage)) == KEEL_OK);
     TEST_ASSERT(keel_ringbuf_write(&rb, payload, sizeof(payload)) == sizeof(payload));

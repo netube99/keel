@@ -1,0 +1,8 @@
+#ifndef BSP_BOARDS_DEMO_MPS2_AN386_SEGGER_RTT_BOARD_CFG_H
+#define BSP_BOARDS_DEMO_MPS2_AN386_SEGGER_RTT_BOARD_CFG_H
+
+/* Match FreeRTOS configMAX_SYSCALL_INTERRUPT_PRIORITY (4 << (8 - 3) = 0x80) on 3-bit NVIC
+ * so RTT critical sections never mask above-syscall interrupts. */
+#define SEGGER_RTT_MAX_INTERRUPT_PRIORITY (0x80U)
+
+#endif /* BSP_BOARDS_DEMO_MPS2_AN386_SEGGER_RTT_BOARD_CFG_H */

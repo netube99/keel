@@ -73,6 +73,15 @@ static inline keel_log_level_t keel_log_get_level(void)
 {
     return KEEL_LOG_LEVEL_NONE;
 }
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 3, 4)))
+#endif
+static inline void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, ...)
+{
+    (void)level;
+    (void)tag;
+    (void)fmt;
+}
 #endif
 #if KEEL_LOG_COMPILE_LEVEL >= KEEL_LOG_LEVEL_VAL_ERROR
 #define KEEL_LOG_E(tag, ...) keel_log_printf(KEEL_LOG_LEVEL_ERROR, (tag), __VA_ARGS__)

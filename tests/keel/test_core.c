@@ -268,8 +268,11 @@ static void test_wfi_hook(bool irq_was_masked, void *ctx)
 {
     (void)ctx;
     g_wfi_calls++;
-    g_wfi_saw_masked = irq_was_masked;
-    g_wfi_flag = !host_irq_is_masked();
+    g_wfi_saw_masked = (g_wfi_calls == 1u) ? irq_was_masked : (g_wfi_saw_masked && irq_was_masked);
+    if (g_wfi_calls >= 2u)
+    {
+        g_wfi_flag = !host_irq_is_masked();
+    }
 }
 static void test_port(void)
 {
@@ -286,13 +289,18 @@ static void test_port(void)
     host_irq_set_wfi_hook(test_wfi_hook, NULL);
     g_wfi_flag = false;
     g_wfi_calls = 0u;
-    g_wfi_saw_masked = false;
-    outer = keel_irq_save();
-    while (!g_wfi_flag)
+    g_wfi_saw_masked = true;
+    for (;;)
     {
+        outer = keel_irq_save();
+        if (g_wfi_flag)
+        {
+            keel_irq_restore(outer);
+            break;
+        }
         keel_wfi_from_irq_disabled(outer);
     }
-    TEST_ASSERT((g_wfi_calls == 1u) && g_wfi_saw_masked && !host_irq_is_masked());
+    TEST_ASSERT((g_wfi_calls == 2u) && g_wfi_saw_masked && !host_irq_is_masked());
     outer = keel_irq_save();
     inner = keel_irq_save();
     g_wfi_calls = 0u;
@@ -301,6 +309,7 @@ static void test_port(void)
     TEST_ASSERT((g_wfi_calls == 1u) && g_wfi_saw_masked && host_irq_is_masked());
     keel_irq_restore(inner);
     keel_irq_restore(outer);
+    host_irq_set_wfi_hook(NULL, NULL);
     TEST_ASSERT(!host_irq_is_masked());
 }
 static void test_tick_elapsed(void)

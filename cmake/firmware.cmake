@@ -1,4 +1,4 @@
-# Firmware linker-script preprocessing, output artifacts, and optional flashing helpers.
+# Firmware linker-script preprocessing and post-build output artifacts.
 # Preprocess a board.ld.S into a native linker script with DEPFILE dependency tracking.
 function(keel_preprocess_ld OUT_VAR SRC)
     get_filename_component(_base "${SRC}" NAME_WE)
@@ -37,32 +37,5 @@ function(keel_firmware_artifacts TARGET_NAME)
         COMMAND "${CMAKE_SIZE}" --format=berkeley "$<TARGET_FILE:${TARGET_NAME}>"
         COMMENT "Generating ${TARGET_NAME}.bin/.hex and size report"
         VERBATIM
-    )
-endfunction()
-# Optional pyOCD flash target; reads PYOCD_* cache variables set by the board.
-function(keel_firmware_add_flash_target TARGET_NAME DEVICE PACK)
-    find_program(_pyocd pyocd HINTS "$ENV{HOME}/.local/bin")
-    if(NOT _pyocd OR NOT EXISTS "${PACK}")
-        return()
-    endif()
-    set(_args flash --pack "${PACK}" -t "${DEVICE}")
-    if(NOT "${PYOCD_PROBE_UID}" STREQUAL "")
-        list(APPEND _args -u "${PYOCD_PROBE_UID}")
-    endif()
-    if(NOT "${PYOCD_FREQ}" STREQUAL "")
-        list(APPEND _args -f "${PYOCD_FREQ}")
-    endif()
-    if(NOT "${KEEL_TARGET_SLOT}" STREQUAL "" AND NOT "${PYOCD_EXTRA_ARGS}" MATCHES "(^| )-e( |$)|--erase")
-        list(APPEND _args -e sector)
-    endif()
-    if(NOT "${PYOCD_EXTRA_ARGS}" STREQUAL "")
-        separate_arguments(_extra UNIX_COMMAND "${PYOCD_EXTRA_ARGS}")
-        list(APPEND _args ${_extra})
-    endif()
-    add_custom_target(flash
-        COMMAND "${_pyocd}" ${_args} "$<TARGET_FILE:${TARGET_NAME}>"
-        DEPENDS ${TARGET_NAME}
-        USES_TERMINAL
-        COMMENT "Flashing ${TARGET_NAME} to ${DEVICE} via pyOCD"
     )
 endfunction()

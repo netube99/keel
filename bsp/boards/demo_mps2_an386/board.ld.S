@@ -5,9 +5,11 @@ ENTRY(Reset_Handler)
 #if defined(KEEL_TARGET_SLOT_BOOT)
 #define BOARD_SLOT_ORIGIN BOARD_BOOT_ORIGIN
 #define BOARD_SLOT_SIZE   BOARD_BOOT_SIZE
-#else
+#elif defined(KEEL_TARGET_SLOT_APP)
 #define BOARD_SLOT_ORIGIN BOARD_APP_ORIGIN
 #define BOARD_SLOT_SIZE   BOARD_APP_SIZE
+#else
+#error "Unsupported or missing KEEL_TARGET_SLOT"
 #endif
 
 MEMORY

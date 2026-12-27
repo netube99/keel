@@ -10,6 +10,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -22,7 +23,10 @@ SELF_DIRS = ("targets", "middleware", "core", "drivers", "bsp", "tests")
 C_EXTENSIONS = {".c", ".h", ".cpp"}
 ARCH_EXTENSIONS = C_EXTENSIONS
 
-COMMENT_OR_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+COMMENT_OR_STR_RE = re.compile(
+    r'"(?:\\.|[^"\\\n])*"|(?:\bu8|(?<![0-9A-Fa-f]))\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/',
+    re.DOTALL,
+)
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^">]+)[">]', re.MULTILINE)
 SU_LINE_RE = re.compile(r"^(.+?):(\d+):(\d+):(.+?)\t(\d+)\t(\S+)$")
 
@@ -63,6 +67,8 @@ class Preset:
 
 def _preset_cache(preset: Preset, key: str, default: str = "") -> str:
     value = preset.cache.get(key)
+    if isinstance(value, dict):
+        value = value.get("value")
     text = "" if value is None else str(value).strip()
     return text or default
 
@@ -83,7 +89,7 @@ def _resolve_preset(name: str, raw: dict[str, dict], stack: tuple[str, ...] = ()
     merged: dict = {}
     parents = entry.get("inherits", [])
     parent_list = [parents] if isinstance(parents, str) else parents
-    for parent in parent_list:
+    for parent in reversed(parent_list):
         if parent not in raw:
             raise ValueError(f"preset '{name}' inherits unknown preset '{parent}'")
         _deep_merge(merged, _resolve_preset(parent, raw, stack + (name,)))
@@ -103,24 +109,13 @@ def discover_presets() -> list[Preset]:
         if not name or entry.get("hidden", False):
             continue
         resolved = _resolve_preset(name, raw)
-        binary_dir = Path(_expand_vars(resolved.get("binaryDir", "${sourceDir}/build/${presetName}"), name))
+        raw_dir = Path(_expand_vars(resolved.get("binaryDir", "${sourceDir}/build/${presetName}"), name))
+        binary_dir = raw_dir if raw_dir.is_absolute() else ROOT / raw_dir
         vendor = resolved.get("vendor") or {}
         keel = vendor.get("keel") if isinstance(vendor, dict) else {}
         requires = keel.get("requires") if isinstance(keel, dict) else {}
         presets.append(Preset(name, binary_dir, dict(resolved.get("cacheVariables") or {}), dict(requires or {})))
     return presets
-
-def _cross_compiler(preset: Preset) -> str | None:
-    """Derive the cross compiler from vendor.keel.requires.tools (no .cmake parsing)."""
-    for tool in preset.requires.get("tools") or []:
-        if str(tool).endswith(("gcc", "clang")):
-            return str(tool)
-    raw_tc = _preset_cache(preset, "CMAKE_TOOLCHAIN_FILE")
-    if raw_tc:
-        stem = Path(_expand_vars(raw_tc, preset.name)).stem
-        if stem.endswith(("-gcc", "-clang")):
-            return stem
-    return None
 
 def skip_reason(preset: Preset) -> str | None:
     """Return why a preset is unavailable, using only vendor.keel.requires."""
@@ -145,14 +140,14 @@ def run_format(check_only: bool, staged: bool = False) -> int:
         print("ERROR: clang-format not found in PATH", file=sys.stderr)
         return 1
     if staged:
-        res = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
+        res = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
                              cwd=ROOT, capture_output=True, text=True)
         if res.returncode != 0:
             sys.stderr.write(res.stderr)
             return res.returncode
         files = [ROOT / line for line in res.stdout.splitlines()
                  if line.split("/", 1)[0] in SELF_DIRS
-                 and line.endswith((".c", ".h", ".cpp"))
+                 and Path(line).suffix in C_EXTENSIONS
                  and (ROOT / line).is_file()]
     else:
         files = iter_files(SELF_DIRS, C_EXTENSIONS)
@@ -170,7 +165,7 @@ def _strip_comments(text: str) -> str:
     text = text.replace("\\\n", "")
     def _replace(match: re.Match[str]) -> str:
         token = match.group(0)
-        if token.startswith('"'):
+        if not token.startswith("/"):
             return token
         return "\n" * token.count("\n") if token.startswith("/*") else ""
     return COMMENT_OR_STR_RE.sub(_replace, text)
@@ -210,6 +205,8 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
     if layer == "drivers":
         return None if inc.startswith(("core/", "drivers/")) else "drivers/ layer rules"
     if layer == "middleware":
+        if inc.startswith("middleware/rtos/") and not rel.startswith("middleware/rtos/"):
+            return "middleware/ isolation (Zone A may not include middleware/rtos/)"
         if inc.startswith(("core/", "drivers/", "middleware/")):
             return None
         return None if rtos_hdr and rel.startswith("middleware/rtos/") else "middleware/ layer rules"
@@ -222,15 +219,21 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             ok = inc.startswith(("core/", "drivers/")) or is_bsp_contract
             return None if ok else "bsp/ contract header rules"
         sub = parts[1]
+        if sub not in ("mcu", "boards", "rtos"):
+            return f"bsp/ unknown subdirectory '{sub}'"
         if sub == "mcu" and rtos_hdr:
             return "bsp/mcu/ isolation (RTOS headers forbidden)"
         forbidden = {
-            "mcu": ("bsp/boards/", "targets/"),
+            "mcu": ("bsp/boards/", "bsp/rtos/", "bsp/bsp_", "targets/"),
             "boards": ("targets/",),
-            "rtos": ("bsp/boards/", "bsp/mcu/", "targets/"),
-        }.get(sub)
-        if forbidden and inc.startswith(forbidden):
+            "rtos": ("bsp/boards/", "bsp/mcu/", "bsp/bsp_", "targets/"),
+        }[sub]
+        if inc.startswith(forbidden):
             return "bsp/boards/ isolation" if sub == "boards" else f"bsp/{sub}/ isolation"
+        if sub == "mcu" and inc.startswith("bsp/mcu/"):
+            own_mcu = parts[2] if len(parts) >= 4 else ""
+            if inc.split("/")[2] not in ("common", own_mcu):
+                return "bsp/mcu/<mcu>/ isolation (cross-MCU include)"
         if sub == "boards" and inc.startswith("bsp/boards/"):
             own_board = parts[2] if len(parts) >= 4 else ""
             if inc.split("/")[2] not in ("common", own_board):
@@ -251,7 +254,9 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             return None
         return None if no_slash else "targets/<t>/ rules"
     if layer == "tests":
-        if inc.startswith(("core/", "drivers/", "middleware/", "bsp/", "tests/")) or rtos_hdr or no_slash:
+        if inc.startswith("targets/"):
+            return "tests/ isolation (targets/ includes are forbidden)"
+        if delim == "<" or inc.startswith(("core/", "drivers/", "middleware/", "bsp/", "tests/")) or rtos_hdr or no_slash:
             return None
         return "tests/ rules"
     return "known layer rules"
@@ -366,8 +371,8 @@ def run_arch(upstream: bool = False) -> int:
 # --- lint: cross-toolchain clang-tidy
 _TIDY_BRIDGE_CACHE: dict[str, list[str]] = {}
 
-def _c_files_from_db(cc_db: Path) -> list[Path]:
-    root, files = ROOT.resolve(), []
+def _c_files_from_db(cc_db: Path) -> tuple[str | None, list[Path]]:
+    root, compiler, files = ROOT.resolve(), None, []
     for item in json.loads(cc_db.read_text(encoding="utf-8")):
         raw = item.get("file", "")
         if not raw:
@@ -376,10 +381,15 @@ def _c_files_from_db(cc_db: Path) -> list[Path]:
         path = (path if path.is_absolute() else Path(item.get("directory", str(ROOT))) / path).resolve()
         if path.suffix != ".c" or not path.is_file() or root not in path.parents:
             continue
+        if compiler is None:
+            argv = item.get("arguments") or shlex.split(item.get("command", ""))
+            if argv:
+                launcher = Path(argv[0]).name in ("ccache", "sccache", "distcc")
+                compiler = argv[1] if launcher and len(argv) > 1 else argv[0]
         rel = path.relative_to(root).as_posix()
         if rel.split("/", 1)[0] in SELF_DIRS:
             files.append(path)
-    return sorted(set(files))
+    return compiler, sorted(set(files))
 
 def _tidy_bridge(compiler: str) -> list[str]:
     """Cross-compiler bridge: --target triple plus target newlib/system include dirs."""
@@ -458,14 +468,15 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
             if rc != 0 or not cc_db.is_file():
                 print(f"ERROR: failed to generate compile_commands.json for '{preset.name}'", file=sys.stderr)
                 return 1
-        compiler = _cross_compiler(preset)
-        extra_args = _tidy_bridge(compiler) if compiler else []
+        compiler, c_files = _c_files_from_db(cc_db)
+        is_cross = bool(_preset_cache(preset, "KEEL_BOARD") or _preset_cache(preset, "CMAKE_TOOLCHAIN_FILE"))
+        extra_args = _tidy_bridge(compiler) if (is_cross and compiler) else []
         cache_sig = tuple(sorted(
-            (k, str(v)) for k, v in preset.cache.items()
+            (k, _preset_cache(preset, k)) for k in preset.cache
             if k not in ("CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE", "KEEL_SANITIZER")
         ))
         dedup = (compiler or "host", cache_sig)
-        for c_file in _c_files_from_db(cc_db):
+        for c_file in c_files:
             key = (*dedup, c_file)
             if key not in seen:
                 seen.add(key)
@@ -518,7 +529,9 @@ def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False) 
                 src, lineno, _col, func, size, kind = match.groups()
                 if not include_tests:
                     try:
-                        if Path(src).resolve().relative_to(ROOT).parts[0] == "tests":
+                        src_path = Path(src)
+                        src_path = (src_path if src_path.is_absolute() else ROOT / src_path).resolve()
+                        if src_path.relative_to(ROOT).parts[0] == "tests":
                             continue
                     except ValueError:
                         pass

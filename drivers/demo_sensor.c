@@ -21,12 +21,16 @@ keel_err_t demo_sensor_read_centi_c(const demo_sensor_t *dev, int32_t *out_centi
         return KEEL_ERR_INVALID_ARG;
     }
 
-    for (uint32_t attempt = 0u; attempt <= dev->max_retries; attempt++)
+    for (uint32_t attempt = 0u;; attempt++)
     {
         int32_t raw = 0;
         keel_err_t err = dev->ops->read_raw(dev->ops->ctx, &raw);
         if (err == KEEL_ERR_BUSY)
         {
+            if (attempt >= dev->max_retries)
+            {
+                return KEEL_ERR_TIMEOUT;
+            }
             continue;
         }
         if (err != KEEL_OK)
@@ -40,6 +44,4 @@ keel_err_t demo_sensor_read_centi_c(const demo_sensor_t *dev, int32_t *out_centi
         *out_centi_c = raw;
         return KEEL_OK;
     }
-
-    return KEEL_ERR_TIMEOUT;
 }

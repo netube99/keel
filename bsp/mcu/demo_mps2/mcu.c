@@ -54,7 +54,7 @@ void demo_mps2_uart_write(const char *data, size_t len)
 {
     mps2_uart_t *uart = (mps2_uart_t *)(uintptr_t)MPS2_UART0_BASE;
 
-    if (data == NULL)
+    if ((data == NULL) || ((uart->ctrl & MPS2_UART_CTRL_TXEN) == 0u))
     {
         return;
     }
@@ -66,6 +66,10 @@ void demo_mps2_uart_write(const char *data, size_t len)
             {
                 break;
             }
+        }
+        if ((uart->state & MPS2_UART_STATE_TXFULL) != 0u)
+        {
+            return;
         }
         uart->data = (uint32_t)(uint8_t)data[i];
     }

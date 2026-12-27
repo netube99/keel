@@ -9,15 +9,27 @@ static uint8_t g_buf[64];
 static void *tsan_producer(void *arg)
 {
     size_t sent = 0u;
+    uint8_t batch[17];
     (void)arg;
     while (sent < TSAN_TOTAL)
     {
+        (void)keel_ringbuf_avail(&g_rb);
         if ((sent & 31u) == 0u)
         {
             if (keel_ringbuf_push(&g_rb, (uint8_t)(sent & 0xFFu)) == KEEL_OK)
             {
                 sent++;
             }
+        }
+        else if ((sent & 3u) == 1u)
+        {
+            size_t chunk =
+                (TSAN_TOTAL - sent < sizeof(batch)) ? (TSAN_TOTAL - sent) : sizeof(batch);
+            for (size_t i = 0u; i < chunk; i++)
+            {
+                batch[i] = (uint8_t)((sent + i) & 0xFFu);
+            }
+            sent += keel_ringbuf_write(&g_rb, batch, chunk);
         }
         else
         {
@@ -44,9 +56,11 @@ static void *tsan_producer(void *arg)
 static void *tsan_consumer(void *arg)
 {
     size_t recvd = 0u;
+    uint8_t batch[19];
     (void)arg;
     while (recvd < TSAN_TOTAL)
     {
+        (void)keel_ringbuf_free(&g_rb);
         if ((recvd & 15u) == 0u)
         {
             uint8_t byte = 0u;
@@ -55,6 +69,15 @@ static void *tsan_consumer(void *arg)
                 TEST_ASSERT(byte == (uint8_t)(recvd & 0xFFu));
                 recvd++;
             }
+        }
+        else if ((recvd & 3u) == 1u)
+        {
+            size_t got = keel_ringbuf_read(&g_rb, batch, sizeof(batch));
+            for (size_t i = 0u; i < got; i++)
+            {
+                TEST_ASSERT(batch[i] == (uint8_t)((recvd + i) & 0xFFu));
+            }
+            recvd += got;
         }
         else
         {
