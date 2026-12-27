@@ -104,7 +104,7 @@ SECTIONS
     . = ALIGN(4);
   } >RAM :NONE
   _sidata = LOADADDR(.data);
-  .data :
+  .data : ALIGN(4)
   {
     . = ALIGN(4);
     _sdata = .;
@@ -182,3 +182,6 @@ ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
 ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
 ASSERT(_Min_Stack_Size >= 384, "_Min_Stack_Size must be at least 384 B for fault stack recovery")
 ASSERT(_estack <= (ORIGIN(RAM) + LENGTH(RAM)), "._stack overflows usable RAM")
+ASSERT(((ORIGIN(RAM) + LENGTH(RAM)) <= ORIGIN(RAM_FAULT)) ||
+       ((ORIGIN(RAM_FAULT) + LENGTH(RAM_FAULT)) <= ORIGIN(RAM)),
+       "RAM and RAM_FAULT regions overlap")

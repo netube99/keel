@@ -53,11 +53,21 @@ void keel_delay_ms(uint32_t ms)
 {
     uint32_t start_ms = g_tick_ms;
 
-    /* SysTick_Handler cannot run while PRIMASK is set; fail fast instead of spinning forever. */
+    /* SysTick cannot preempt ISRs, masked PRIMASK, or an uninitialized timer; fail fast. */
     KEEL_ASSERT(__get_PRIMASK() == 0u);
-    while (!keel_tick_elapsed(start_ms, ms))
+    KEEL_ASSERT(__get_IPSR() == 0u);
+    KEEL_ASSERT((SysTick->CTRL & (SysTick_CTRL_ENABLE_Msk | SysTick_CTRL_TICKINT_Msk)) ==
+                (SysTick_CTRL_ENABLE_Msk | SysTick_CTRL_TICKINT_Msk));
+    for (;;)
     {
-        __WFI();
+        uint32_t irq = keel_irq_save();
+
+        if (keel_tick_elapsed(start_ms, ms))
+        {
+            keel_irq_restore(irq);
+            break;
+        }
+        keel_wfi_from_irq_disabled(irq);
     }
 }
 

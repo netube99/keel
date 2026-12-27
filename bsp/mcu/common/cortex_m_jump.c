@@ -6,6 +6,8 @@
 #include "bsp/keel_bsp.h"
 #include "cortex_m.h"
 
+#if defined(__VTOR_PRESENT) && (__VTOR_PRESENT == 1U)
+
 /* Reason: linker script SRAM boundary symbols */
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
 extern uint8_t _sram_start[];
@@ -14,17 +16,19 @@ extern uint8_t _sram_end[];
 
 KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
 {
+    const uint32_t vtor_align_mask = (1u << SCB_VTOR_TBLOFF_Pos) - 1u;
+    const uint32_t zero = 0u;
     uint32_t initial_sp = 0u;
     uint32_t reset_handler = 0u;
 
-    /* Validate the target vector table (Cortex-M VTOR requires >= 128 B alignment) before
-     * masking IRQs or touching any hardware. */
-    if ((vector_addr & 0x7Fu) == 0u)
+    /* Validate target vector table against the core's architectural VTOR.TBLOFF alignment
+     * (256 B on CM0+ per ARM DDI 0484; 128 B base on CM3+ per ARM DDI 0403) before masking IRQs. */
+    if ((vector_addr & vtor_align_mask) == 0u)
     {
         initial_sp = *(const uint32_t *)(uintptr_t)vector_addr;
         reset_handler = *(const uint32_t *)(uintptr_t)(vector_addr + 4u);
     }
-    if (((vector_addr & 0x7Fu) != 0u) || ((initial_sp & 7u) != 0u) ||
+    if (((vector_addr & vtor_align_mask) != 0u) || ((initial_sp & 7u) != 0u) ||
         (initial_sp <= (uint32_t)(uintptr_t)_sram_start) ||
         (initial_sp > (uint32_t)(uintptr_t)_sram_end) || ((reset_handler & 1u) == 0u))
     {
@@ -62,19 +66,19 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
     __set_BASEPRI(0u);
     __set_FAULTMASK(0u);
 #endif
-    __set_CONTROL(0u);
-    /* Target Reset_Handler expects reset state (PRIMASK=0): enable IRQs before branching. */
-    __enable_irq();
+    /* Atomic register-only CONTROL/MSP switch, IRQ enable, and branch (safe from PSP or -O0). */
     __DSB();
     __ISB();
-
-    /* Atomic register-only MSP switch and branch (avoids -O0 post-MSP stack dereference) */
-    __asm volatile("msr msp, %0\n"
+    __asm volatile("msr control, %2\n"
+                   "isb\n"
+                   "msr msp, %0\n"
                    "dsb\n"
+                   "isb\n"
+                   "cpsie i\n"
                    "isb\n"
                    "bx  %1\n"
                    :
-                   : "r"(initial_sp), "r"(reset_handler)
+                   : "r"(initial_sp), "r"(reset_handler), "r"(zero)
                    : "memory");
 
     for (;;)
@@ -82,3 +86,5 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
         __WFI();
     }
 }
+
+#endif /* defined(__VTOR_PRESENT) && (__VTOR_PRESENT == 1U) */

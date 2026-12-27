@@ -87,6 +87,7 @@ static void rtos_receiver_task(void *arg)
 }
 int main(void)
 {
+    TEST_ASSERT(keel_tick_ms() == 0u);
     host_assert_set_hook(rtos_assert_hook, NULL);
     if (setjmp(g_jmp) == 0)
     {

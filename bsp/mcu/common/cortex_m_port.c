@@ -21,8 +21,9 @@ void keel_irq_restore(uint32_t state)
 void keel_wfi_from_irq_disabled(uint32_t saved_state)
 {
     /* Caller masked interrupts via keel_irq_save(); WFI runs with PRIMASK set (no lost wakeup),
-       then the saved state is restored so a pending ISR can run before the caller rechecks. */
+       then the saved state is restored with ISB (ARM AN321) so a pending ISR runs immediately. */
     __DSB();
     __WFI();
     __set_PRIMASK(saved_state);
+    __ISB();
 }

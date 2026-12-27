@@ -13,6 +13,8 @@
 #include <string.h>
 
 #define FAULT_MAGIC 0xFA170005u
+#define FAULT_STATE_HOOK 0xF017A001u
+#define FAULT_STATE_SAVED 0xF017A002u
 
 /* Reason: linker script SRAM boundary symbols */
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
@@ -39,6 +41,7 @@ typedef struct
 KEEL_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit inside 64 B RAM_FAULT");
 
 static fault_record_t g_fault_rec KEEL_USED KEEL_SECTION(".ram_fault");
+static volatile uint32_t g_fault_state = 0u;
 
 KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_EXCEPTION == 1u, "HardFault asm expects 1");
 KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_NMI == 2u, "NMI asm expects 2");
@@ -58,7 +61,12 @@ static void fault_enter_emergency(void)
     __DSB();
     __ISB();
 #endif
-    keel_bsp_fault_emergency_hook();
+    if (g_fault_state != FAULT_STATE_HOOK)
+    {
+        g_fault_state = FAULT_STATE_HOOK;
+        __DSB();
+        keel_bsp_fault_emergency_hook();
+    }
 }
 
 /* Capture CM3+ fault status registers into aux[0..3] on exceptions; zero on CM0+ or FATAL. */
@@ -67,6 +75,7 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
 {
     g_fault_rec.magic = 0u;
     g_fault_rec.magic_inv = 0u;
+    __DSB();
     g_fault_rec.type = type;
     g_fault_rec.pc = pc;
     g_fault_rec.lr = lr;
@@ -94,11 +103,14 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
     g_fault_rec.crc32 = keel_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
+    g_fault_state = FAULT_STATE_SAVED;
     __DSB();
 }
 
 static KEEL_NORETURN void fault_reset_forever(void)
 {
+    g_fault_state = 0u;
+    __DSB();
     NVIC_SystemReset();
     for (;;)
     {
@@ -117,11 +129,24 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
     uint32_t pc = 0u;
     uint32_t lr = 0u;
     uint32_t psr = 0u;
+    bool frame_valid = false;
 
+    if (g_fault_state == FAULT_STATE_SAVED)
+    {
+        fault_reset_forever();
+    }
     fault_enter_emergency();
-    /* Only trust an exception frame that is 4-byte aligned inside usable SRAM. */
-    if ((addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
-        (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u))
+    /* Only trust an exception frame that is 4-byte aligned inside usable SRAM and stacked. */
+    frame_valid = (addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
+                  (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u);
+#if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
+    if ((fault_type == (uint32_t)KEEL_BSP_FAULT_EXCEPTION) &&
+        ((SCB->CFSR & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) != 0u))
+    {
+        frame_valid = false;
+    }
+#endif
+    if (frame_valid)
     {
         lr = frame[5];
         pc = frame[6];

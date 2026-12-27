@@ -15,14 +15,14 @@ typedef struct
     size_t pos;
     bool truncated;
 } log_buf_t;
-/* Startup-configured sink; panic path reads these after the volatile flag (IRQ-masked). */
+/* Startup-configured sink; panic path publishes sink/level before releasing g_panic. */
 static keel_log_write_fn_t g_write_fn = NULL;
 static const void *g_write_ctx = NULL;
 static keel_log_lock_fn_t g_lock_fn = NULL;
 static keel_log_unlock_fn_t g_unlock_fn = NULL;
 static void *g_lock_ctx = NULL;
-static keel_log_level_t g_level = KEEL_LOG_LEVEL_INFO;
-static volatile bool g_panic = false;
+static int g_level = (int)KEEL_LOG_LEVEL_INFO;
+static bool g_panic = false;
 static void log_putc(log_buf_t *out, char ch)
 {
     if (out->pos < out->cap)
@@ -175,7 +175,7 @@ void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx)
 {
     g_write_ctx = ctx;
     g_write_fn = write_fn;
-    g_panic = false;
+    KEEL_ATOMIC_STORE_REL(&g_panic, false);
 }
 void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn, void *ctx)
 {
@@ -190,30 +190,32 @@ void keel_log_enter_panic_mode(keel_log_write_fn_t sink, const void *ctx)
         g_write_ctx = ctx;
         g_write_fn = sink;
     }
-    if (g_level < KEEL_LOG_LEVEL_ERROR)
+    if (KEEL_ATOMIC_LOAD_RELAXED(&g_level) < (int)KEEL_LOG_LEVEL_ERROR)
     {
-        g_level = KEEL_LOG_LEVEL_ERROR;
+        KEEL_ATOMIC_STORE_RELAXED(&g_level, (int)KEEL_LOG_LEVEL_ERROR);
     }
-    g_panic = true;
+    KEEL_ATOMIC_STORE_REL(&g_panic, true);
 }
 void keel_log_set_level(keel_log_level_t level)
 {
-    g_level = level;
+    KEEL_ATOMIC_STORE_RELAXED(&g_level, (int)level);
 }
 keel_log_level_t keel_log_get_level(void)
 {
-    return g_level;
+    return (keel_log_level_t)KEEL_ATOMIC_LOAD_RELAXED(&g_level);
 }
 void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, ...)
 {
     char buf[KEEL_LOG_LINE_BUF_SIZE];
     log_buf_t out = {.buf = buf, .cap = KEEL_LOG_LINE_BUF_SIZE - 2u, .pos = 0u, .truncated = false};
     va_list args = {0};
+    bool panic = KEEL_ATOMIC_LOAD_ACQ(&g_panic);
     keel_log_write_fn_t write_fn = g_write_fn;
     const void *write_ctx = g_write_ctx;
-    keel_log_lock_fn_t lock_fn = g_panic ? NULL : g_lock_fn;
+    keel_log_lock_fn_t lock_fn = panic ? NULL : g_lock_fn;
+    int cur_level = KEEL_ATOMIC_LOAD_RELAXED(&g_level);
     char level_ch = '?';
-    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || ((int)level > (int)g_level))
+    if ((write_fn == NULL) || (level < KEEL_LOG_LEVEL_ERROR) || ((int)level > cur_level))
     {
         return;
     }
@@ -222,7 +224,7 @@ void keel_log_printf(keel_log_level_t level, const char *tag, const char *fmt, .
         level_ch = "?EWID"[(int)level + 1];
     }
     log_putc(&out, '[');
-    log_put_num(&out, (unsigned long)keel_tick_ms(), 10u, false, 6u, true, '\0');
+    log_put_num(&out, panic ? 0ul : (unsigned long)keel_tick_ms(), 10u, false, 6u, true, '\0');
     log_puts(&out, "][");
     log_putc(&out, level_ch);
     log_puts(&out, "][");

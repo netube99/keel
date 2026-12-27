@@ -31,7 +31,8 @@ void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx);
 /** Multi-task serialization hooks; false lock return drops the line. Register only after any
  *  pre-scheduler log output when callbacks invoke blocking RTOS primitives. */
 void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn, void *ctx);
-/** Lockless panic mode (single-core, IRQs masked): sets optional sink, then volatile flag. */
+/** Lockless panic mode (single-core, IRQs masked): sets optional sink, releases panic flag,
+ *  and skips keel_tick_ms() so above-syscall ISRs never re-enter RTOS priority assertions. */
 void keel_log_enter_panic_mode(keel_log_write_fn_t sink, const void *ctx);
 void keel_log_set_level(keel_log_level_t level);
 keel_log_level_t keel_log_get_level(void);

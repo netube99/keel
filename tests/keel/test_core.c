@@ -258,7 +258,7 @@ static void test_log(void)
     TEST_ASSERT((cap.calls == 0u) && (g_lock_calls == 2u) && (g_unlock_calls == 1u));
     keel_log_enter_panic_mode(test_log_sink, &panic_cap);
     KEEL_LOG_E("panic", "bypass_lock");
-    test_log_expect(&panic_cap, prefix, "[E][panic] ", "bypass_lock");
+    test_log_expect(&panic_cap, "[000000]", "[E][panic] ", "bypass_lock");
     TEST_ASSERT((g_lock_calls == 2u) && (g_unlock_calls == 1u));
     keel_log_set_lock(NULL, NULL, NULL);
     keel_log_init(NULL, NULL);

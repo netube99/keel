@@ -16,8 +16,14 @@ static StackType_t g_idle_task_stack[configMINIMAL_STACK_SIZE];
 
 uint32_t keel_tick_ms(void)
 {
+    /* Before vTaskStartScheduler(), xTaskGetTickCountFromISR() validates AIRCR.PRIGROUP against
+       uninitialized ulMaxPRIGROUPValue (0), tripping configASSERT on non-zero PRIGROUP setups. */
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED)
+    {
+        return 0u;
+    }
     /* FromISR variant reads xTickCount under a critical section without blocking, so the
-       timebase stays usable in ISRs, tasks and before the scheduler starts. */
+       timebase stays usable in ISRs and tasks once the scheduler is active. */
     return (uint32_t)xTaskGetTickCountFromISR() * (1000u / (uint32_t)configTICK_RATE_HZ);
 }
 
@@ -28,8 +34,8 @@ void keel_delay_ms(uint32_t ms)
     const uint32_t tick_ms = 1000u / (uint32_t)configTICK_RATE_HZ;
     const uint32_t ticks = (ms / tick_ms) + (((ms % tick_ms) != 0u) ? 1u : 0u);
 
-    /* Contract: blocking RTOS APIs are forbidden before vTaskStartScheduler(). */
-    KEEL_ASSERT(xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED);
+    /* Contract: blocking RTOS APIs require a running (non-suspended) scheduler. */
+    KEEL_ASSERT(xTaskGetSchedulerState() == taskSCHEDULER_RUNNING);
     vTaskDelay((TickType_t)ticks);
 }
 

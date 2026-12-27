@@ -101,6 +101,8 @@ else()
     execute_process(COMMAND "${CMAKE_COMMAND}" ${_fw_meta_args} -P "${CMAKE_CURRENT_LIST_FILE}")
     add_custom_target(fw_meta_update ALL
         COMMAND "${CMAKE_COMMAND}" ${_fw_meta_args} -P "${CMAKE_CURRENT_LIST_FILE}"
+        BYPRODUCTS "${FW_META_GEN_DIR}/fw_meta_gen.h"
         COMMENT "Updating firmware metadata header"
+        VERBATIM
     )
 endif()

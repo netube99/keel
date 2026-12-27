@@ -34,6 +34,8 @@ KEEL_STATIC_ASSERT(CHAR_BIT == 8, "keel requires 8-bit char targets (CHAR_BIT ==
 #define KEEL_NODISCARD __attribute__((warn_unused_result))
 #define KEEL_ALIGNED(n) __attribute__((aligned(n)))
 /* load/store-only atomics for single-writer SPSC indices (no RMW, M0+ link-safe). */
+#define KEEL_ATOMIC_LOAD_RELAXED(ptr) __atomic_load_n((ptr), __ATOMIC_RELAXED)
+#define KEEL_ATOMIC_STORE_RELAXED(ptr, val) __atomic_store_n((ptr), (val), __ATOMIC_RELAXED)
 #define KEEL_ATOMIC_LOAD_ACQ(ptr) __atomic_load_n((ptr), __ATOMIC_ACQUIRE)
 #define KEEL_ATOMIC_STORE_REL(ptr, val) __atomic_store_n((ptr), (val), __ATOMIC_RELEASE)
 #else
