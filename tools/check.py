@@ -50,6 +50,7 @@ CXX_NOHEAP_HEADERS = {
 }
 # File-level exception: the newlib-nano syscall shim needs POSIX struct stat / S_IFCHR.
 SYS_STAT_SHIM = "bsp/mcu/common/newlib_noheap_syscalls.c"
+# Native RTOS headers allowed in middleware/rtos/ (extend downstream for other RTOSes).
 RTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",
@@ -319,8 +320,12 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
     if layer == "drivers":
         return None if inc.startswith(("core/", "drivers/")) else "drivers/ layer rules"
     if layer == "middleware":
+        if inc.startswith("middleware/rtos/") and not rel.startswith("middleware/rtos/"):
+            return "middleware/ isolation (Zone A may not include middleware/rtos/)"
         if inc.startswith(("core/", "drivers/", "middleware/")):
             return None
+        if rtos_hdr:
+            return None if rel.startswith("middleware/rtos/") else "middleware/ layer rules"
         return "middleware/ layer rules"
     if layer == "bsp":
         if len(parts) == 2 and parts[1].endswith(".h"):  # bsp/*.h contract headers

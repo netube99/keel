@@ -219,14 +219,31 @@ foreach(_mod IN LISTS KEEL_TARGET_BOARD_MODULES)
     target_sources(keel_board PRIVATE "${KEEL_BOARD_DIR}/bsp_${_mod}.c")
 endforeach()
 
+set(_keel_mw_zone_a "")
+set(_keel_mw_rtos "")
+foreach(_entry IN LISTS KEEL_TARGET_MIDDLEWARE)
+    if("${_entry}" MATCHES "^rtos/")
+        if(NOT KEEL_TARGET_RUNTIME STREQUAL "freertos")
+            message(FATAL_ERROR "middleware/rtos/ sources require KEEL_TARGET_RUNTIME=freertos "
+                                "(layer-relative entry): ${_entry}")
+        endif()
+        list(APPEND _keel_mw_rtos "${_entry}")
+    else()
+        list(APPEND _keel_mw_zone_a "${_entry}")
+    endif()
+endforeach()
+
 keel_add_layer_library(keel_drivers drivers "${KEEL_TARGET_DRIVERS}")
-keel_add_layer_library(keel_middleware middleware "${KEEL_TARGET_MIDDLEWARE}")
+keel_add_layer_library(keel_middleware middleware "${_keel_mw_zone_a}")
+keel_add_layer_library(keel_middleware_rtos middleware "${_keel_mw_rtos}")
 keel_link_layer_dep(keel_middleware keel_drivers)
+keel_link_layer_dep(keel_middleware_rtos keel_middleware)
 set(_keel_rtos_lib "")
 if(KEEL_TARGET_RUNTIME STREQUAL "freertos")
     if(NOT TARGET keel_rtos)
         message(FATAL_ERROR "KEEL_TARGET_RUNTIME=freertos requires board '${KEEL_BOARD}' to provide keel_rtos.")
     endif()
+    keel_link_layer_dep(keel_middleware_rtos keel_rtos)
     set(_keel_rtos_lib keel_rtos)
 endif()
 foreach(_btgt keel_mcu keel_board ${_keel_rtos_lib})
@@ -246,8 +263,12 @@ foreach(_src IN LISTS KEEL_TARGET_SRCS)
     list(APPEND _keel_target_srcs "${KEEL_TARGET_DIR}/${_src}")
 endforeach()
 add_executable(firmware ${_keel_target_srcs})
+if(COMMAND keel_target_configure)
+    keel_target_configure()
+endif()
 target_link_libraries(firmware
     PRIVATE
+        keel_middleware_rtos
         keel_middleware
         keel_board
         keel_drivers
@@ -271,3 +292,6 @@ target_link_options(firmware PRIVATE
 set_property(TARGET firmware APPEND PROPERTY LINK_DEPENDS "${KEEL_BOARD_LD}")
 add_dependencies(firmware keel_ld)
 keel_firmware_artifacts(firmware)
+if(COMMAND keel_board_add_flash_target)
+    keel_board_add_flash_target(firmware)
+endif()

@@ -27,7 +27,7 @@ class CheckHelperTests(unittest.TestCase):
             ("middleware/foo.c", "nanoprintf.h", "<", True),
             ("middleware/foo.c", "vendor_hal.h", '"', True),
             ("middleware/foo.c", "FreeRTOS.h", '"', True),
-            ("middleware/rtos/foo.c", "FreeRTOS.h", '"', True),
+            ("middleware/rtos/foo.c", "FreeRTOS.h", '"', False),
             ("bsp/mcu/foo/x.c", "bsp/foo.h", '"', True),
             ("bsp/mcu/foo/x.c", "bsp/keel_bsp.h", '"', False),
             ("bsp/mcu/foo/x.c", "vendor/sdk/hal.h", '"', False),
