@@ -42,11 +42,7 @@ function(keel_freertos_add_port)
         PUBLIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}
     )
     # Expose ONLY cfg/freertos/ so callers see freertos_port_cfg.h without leaking the board root.
-    if(ARG_POSIX)
-        if(KEEL_HOST_FREERTOS_CFG_DIR AND EXISTS "${KEEL_HOST_FREERTOS_CFG_DIR}")
-            target_include_directories(freertos_kernel PUBLIC "${KEEL_HOST_FREERTOS_CFG_DIR}")
-        endif()
-    elseif(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
+    if(NOT ARG_POSIX AND DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/freertos")
         target_include_directories(freertos_kernel PUBLIC "${KEEL_BOARD_DIR}/cfg/freertos")
     endif()
     target_link_libraries(freertos_kernel PUBLIC ${ARG_LIBS} keel_core PRIVATE keel_platform_flags)

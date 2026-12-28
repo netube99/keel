@@ -24,9 +24,10 @@ class CheckHelperTests(unittest.TestCase):
             ("targets/demo_app/main.c", "bsp/mcu/common/cortex_m.h", '"', False),
             ("targets/demo_app/main.c", "bsp/keel_bsp.h", '"', False),
             ("targets/demo_app/main.c", "FreeRTOS.h", '"', False),
-            ("middleware/foo.c", "nanoprintf.h", "<", False),
+            ("middleware/foo.c", "nanoprintf.h", "<", True),
+            ("middleware/foo.c", "vendor_hal.h", '"', True),
             ("middleware/foo.c", "FreeRTOS.h", '"', True),
-            ("middleware/rtos/foo.c", "FreeRTOS.h", '"', False),
+            ("middleware/rtos/foo.c", "FreeRTOS.h", '"', True),
             ("bsp/mcu/foo/x.c", "bsp/foo.h", '"', True),
             ("bsp/mcu/foo/x.c", "bsp/keel_bsp.h", '"', False),
             ("bsp/mcu/foo/x.c", "vendor/sdk/hal.h", '"', False),
@@ -57,6 +58,16 @@ class CheckHelperTests(unittest.TestCase):
                 ('"', "core/err.h"),
             ],
         )
+
+    def test_upstream_allowed(self):
+        self.assertTrue(check._upstream_allowed("core/err.c"))
+        self.assertTrue(check._upstream_allowed("bsp/mcu/common/cortex_m_fault.c"))
+        self.assertTrue(check._upstream_allowed("targets/demo_app/main.c"))
+        self.assertTrue(check._upstream_allowed("drivers/demo_sensor.c"))
+        self.assertFalse(check._upstream_allowed("drivers/sensor/imu.c"))
+        self.assertFalse(check._upstream_allowed("targets/product/main.c"))
+        self.assertFalse(check._upstream_allowed("bsp/boards/product/board.c"))
+        self.assertFalse(check._upstream_allowed("middleware/proto/frame.c"))
 
     def test_raw_string_multiline_comment_is_ignored(self):
         text = 'const char *s = R"x\n/* not a comment */\n)x";\n#include "core/err.h"\n'

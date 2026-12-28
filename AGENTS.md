@@ -1,60 +1,40 @@
 # AGENTS.md — Engineering Constitution & Context Map
 
-`keel` is an **MCU Firmware Skeleton & Build System** for 32-bit ISO C17 projects: **Restrained · Practical · Disciplined (克制、务实、规范)** — core readable end-to-end in 30 minutes, preferring compiler/linker/CMake physics over runtime glue.
+`keel` is a **copy-and-own MCU firmware starting point** for 32-bit ISO C17 projects: a minimal runnable skeleton, a deterministic build/verification contract, and a minimal hardware/fault safety contract. It is **not** a runtime framework, SDK, HAL/OSAL, bootloader/OTA stack, or driver library. Upstream commits to the self-consistency of each release tag, not cross-version API compatibility or downstream merges.
 
-## 1. Dual Top Anchors (Co-Equal; Neither Overrides the Other)
+## 1. Invariants (Restrained · Practical · Disciplined)
 
-Every change must satisfy **both** anchors simultaneously; never trade one off against the other or satisfy a rule mechanically at the expense of real engineering quality:
+1. **No global `hal/` or device registry**: `drivers/` are passive with injected `*_ops_t`; `bsp/` talks directly to vendor SDKs; `third_party/` is read-only.
+2. **No RTOS wrapper OSAL**: Zone A (`core/`, `drivers/`, portable `middleware/`) is OS/ISA/SDK-free; Zone B calls native RTOS APIs directly.
+3. **No built-in bootloader/OTA protocol**: only memory-map slots, `.fw_info`, and `.ram_fault`; image format, signing, and handoff belong to the product.
+4. **Target-owned `main(void)` and testable core**: `targets/<t>/main.c` owns `int main(void)`; `core/` has no ISA/POSIX/RTOS/vendor assumptions; host tests use lightweight `*_ops_t` stubs, never vendor SDK/register mocks.
+5. **Compiler/linker/test physics first**: enforce layout with `.ld ASSERT`, stack with `-Werror=stack-usage`, zero heap with `-Wl,--wrap`, and behavior with host/ctest/QEMU. Do not replace them with brittle `objdump`/`readelf`/`nm`/`.cmake` parsing scripts.
+6. **No dead platform branches or speculative hooks**: every `#if`/CMake branch with executable logic or data must compile in an active preset or host test; prune unused ones. Never add a speculative hook/API or unbuilt architecture branch; downstream edits its copy in place. Documented target/board config variables and zero-logic config probes are the only declarative seams.
+7. **Static allocation and bounded stack**: no dynamic heap, no recursion, no 64-bit software division on hot paths.
 
-- **A. Physical & Engineering Realism**: Respect real MCU envelopes (SRAM/Flash, stack, timing, fault safety) and right-way causality (`real constraints → minimal infra → targets`). Prefer **subtraction and root-cause simplification** over workarounds; legacy branches yield to engineering reality.
-- **B. Hard Architectural Invariants (Upstream & Downstream)**:
-  1. **No Global `hal/` & Strict `#include` DAG**: Passive `drivers/` use injected `*_ops_t`; `bsp/` talks directly to vendor SDKs; `third_party/` is read-only.
-  2. **No RTOS Wrapper OSAL**: Never wrap tasks/queues/mutexes/semaphores (`no osal_mutex_t`); Zone A stays OS-free, Zone B calls native RTOS APIs.
-  3. **No Built-In Bootloader/OTA Protocol**: Multi-target memory maps and `.ram_fault` only; image format, signing, and handoff belong to the product or MCUboot.
-  4. **Target-Owned `main(void)` & Non-Invasive Host Tests**: `targets/<t>/main.c` owns `int main(void)`; no POSIX exit hooks or ISA leaks in `core/`.
-  5. **Compiler/Linker Physics Over Brittle Scripts or Fake SDK Mocks**: Enforce layout via `.ld` `ASSERT`, stack via `-Werror=stack-usage=`, zero-heap via `-Wl,--wrap`. Never parse `objdump`/`readelf`/`nm`/`.cmake` in automated build/gate scripts, and never mock vendor SDKs/registers (use lightweight in-memory `*_ops_t` stubs for driver unit tests).
-  6. **No Dead Platform Code or Vendor GUI `generated/` Dumps**: Every `#if` or CMake branch containing executable C/ASM logic, data definitions, or chip/port enumerations must compile in a realistic active build or host test — prune unused ones rather than fabricating coverage. Existing documented zero-logic declarative seams (defaults, optional config probes, linker include slots) need no artificial callers; never add speculative hooks.
+## 2. Ownership, Changes & Stopping Rules
 
-**Conflict & Boundary Escalation**: When **1A** and **1B** collide, a budget ceiling blocks clean code, or a root-cause fix requires editing `AGENTS.md` or upstream Tier 0/1 infrastructure, **stop instead of shipping a workaround** — surface the trade-off, propose the root-cause/subtraction fix, and wait for maintainer approval.
+- **Upstream boundary**: upstream hosts only skeleton/build/verification assets and the disposable QEMU `demo_*` reference/CI fixtures. Non-demo product code belongs downstream; `tools/check.py arch --upstream` enforces this purity and reports no SLOC/file budgets.
+- **Downstream copy-and-own**: start from a release tag, copy the repository, and own all files. Modify any layer in place; downstream does not rebase on upstream and upstream does not track downstream. Tier guidance: Tier 0 contracts = `core/`, `core/port.h`, `core/assert.h`, `bsp/keel_bsp.h`; Tier 1 = `bsp/mcu/common/`, `bsp/rtos/`, `cmake/`, `CMakeLists.txt`, `tools/check.py`; Tier 2 = `bsp/bsp_*.h`, `bsp/mcu/<chip>/`, `bsp/boards/`, `drivers/`, `middleware/`, `targets/`, `tests/product/`.
+- **Evidence gate**: a change is allowed only with A) a reproducible failure in an active preset or real product, B) an ISO C17/ARM/CMSIS standard/ABI safety defect with official spec + minimal PoC and no speculative branches, or C) a reproducible docs/build/gate inconsistency. No evidence: output zero findings and keep current code. Fix only A/B/C; no "while here" changes.
+- **One owner, rules are liabilities**: the maintainer makes the final accept/reject call; subagents provide evidence, not requirements. Prefer deleting code/rules to adding them. A new gate/rule/config/API must replace or delete an existing one (`one-in-one-out`) with a negative test; if a rule blocks cleaner code, fix or delete the rule. Never distort readability or delete tests to satisfy a budget. Stop when the reproduction passes and `check.py ci --strict` (+ `arch --upstream`) is green.
+- **Records**: append rejected/frozen decisions and reopen conditions to [docs/DECISIONS.md](docs/DECISIONS.md); do not add `REDTEAM.md`/rule-ID/canary process files or batch-rewrite docs without a concrete inconsistency.
 
-## 2. Ownership & Governance (Subordinate to §1)
+## 3. Demo, Verification & Progressive Disclosure
 
-- **Light Process, Evidence-Led Challenge**: Default to fast, single-pass work on routine and Tier 2 tasks. On irreversible boundaries (Tier 0/1 contracts, `AGENTS.md`, safety, or §1 conflicts), pair with an independent, unprimed challenge decided by verifiable code, specs, or physics — never consensus; escalate unresolved trade-offs to the maintainer.
-- **Consequence-Gated Review**: Report only verifiable defects (compile/link/runtime/safety hazards, undisclosed irreversible trade-offs, or concrete architectural/readability harm); bare rule citations without real engineering consequence are invalid. Suppress speculative ergonomics and checklists (explicit minimal boilerplate is intentional); without a concrete defect, output zero findings and leave baselines untouched.
-- **Guardrails Over Compliance Theater**: Never distort clean, readable code to satisfy a rule. When a real defect escapes or a rule blocks a cleaner design (or breeds `NOLINT` clutter), stop and propose simplifying, fixing, or deleting the rule per §1 — never silently edit `AGENTS.md`, out-of-scope Tier 0/1 infra, or unchanged contract docs. Enforce deterministic checks in compilers/linkers/`check.py` first, layer docs second, `AGENTS.md` last (`one-in-one-out`).
-
-### Downstream Product Repos (Copy-and-Own from Release Tag)
-*After forking into a product repo, remove the Upstream subsection below and record your product's MCU targets, safety envelope, and hardware/protocol docs here.*
-1. **Tier 0 (Keep Stable)**: §1B invariants, `core/`, `core/port.h`, `core/assert.h`, `bsp/keel_bsp.h` (backward-compatible payload conventions such as `aux[]` semantics are fine).
-2. **Tier 1 (Modify/Extend In Place)**: `bsp/mcu/common/`, `bsp/rtos/`, `cmake/` (custom toolchains in `cmake/toolchains/`), `CMakeLists.txt` (additional runtimes/diag), `tools/check.py` (RTOS allowlists), and product `AGENTS.md`. Keep Tier 1 free of board pinouts, product logic, and closed chip enumerations where `mcu.cmake`/config delegation suffices (see [bsp/README.md](bsp/README.md)).
-3. **Tier 2 (Uncapped Product Zone)**: `bsp/bsp_*.h`, `bsp/mcu/<chip>/`, `bsp/boards/`, `drivers/`, `middleware/`, `targets/`, `tests/product/` (`check.py arch` enforces DAG/isolation without hard SLOC caps).
-
-### Upstream `keel` Skeleton Only (Remove After Downstream Fork)
-- **Asymmetric Change Policy**: Be **skeptical of additions** (new APIs, abstractions, glue, or hooks require a reproducible defect or concrete active-preset need) and **welcoming of root-cause decoupling & net subtraction** (defects, tightened contracts/asserts, pruning dead platform branches, delegating closed enumerations). Treat `arch --upstream` SLOC/file warnings as consolidation signals, never as a reason to obfuscate code, strip helpful comments/tests, or offload into `demo_*`.
-- **Disposable `demo_*`**: Downstream products must be able to `git rm -r` all `demo_*` paths with zero infrastructure edits.
-
-## 3. Progressive Disclosure Map (Read Before Editing)
-
-| When touching or working on | Must read first |
-| :--- | :--- |
-| `core/*`, versioning, `.fw_info`, board revisions | [core/README.md](core/README.md) |
-| `bsp/*`, `*.ld.S`, RTOS porting, crash blackbox, Tier 1 ISA/MCU extension | [bsp/README.md](bsp/README.md) |
-| `drivers/*` or shared `*_ops_t` contracts | [drivers/README.md](drivers/README.md) |
-| `middleware/*` (Zone A or `middleware/rtos/`) | [middleware/README.md](middleware/README.md) |
-| `targets/*`, `CMake*`, cross-layer architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Any `.c` / `.h` edit or code review | [docs/CODING_STYLE.md](docs/CODING_STYLE.md) |
+- `demo_*` assets (`bsp/boards/demo_*`, `bsp/mcu/demo_*`, `drivers/demo_*`, `targets/demo_*`, `tests/demo_*`, `bsp/bsp_demo_*`) are disposable examples/CI fixtures: deleting all `demo_*` paths and demo presets must leave the skeleton buildable/testable; non-demo code never includes `demo_*` headers; demo-only needs never justify a new infrastructure hook or switch.
+- Upstream validates only the active QEMU Cortex-M4F baseline. Other ISAs/cores/features are downstream porting guidance, not unbuilt upstream code.
+- Read the matching document before editing: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [core/README.md](core/README.md), [bsp/README.md](bsp/README.md), [drivers/README.md](drivers/README.md), [middleware/README.md](middleware/README.md), [docs/CODING_STYLE.md](docs/CODING_STYLE.md), [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 4. Commands & Verification Gate
 
 ```bash
-python3 tools/check.py arch                    # ~100 ms #include DAG & isolation (+ --upstream in keel)
-python3 tools/check.py format [--check]        # BARR-C:2018 clang-format (staged: --staged)
-cmake --preset <p> && cmake --build --preset <p>
-ctest --test-dir build/<host_preset> --output-on-failure
-python3 tools/check.py lint --preset <p>       # Cross-toolchain clang-tidy for one preset
-python3 tools/check.py stack [--preset <p>]    # Per-function GCC .su stack usage
-python3 tools/check.py ci [--strict]           # Full -Werror build matrix, ctest & lint
+python3 tools/check.py arch [--upstream]   # ~100 ms include DAG/isolation (+ upstream purity)
+python3 tools/check.py format [--check]    # BARR-C:2018 clang-format (staged: --staged)
+python3 tools/check.py lint [--preset <p>] # Cross-toolchain clang-tidy
+python3 tools/check.py stack [--preset <p>] --fail-dynamic
+python3 tools/check.py ci --strict         # -Werror builds, host ctest, lint, firmware stack check
 ```
 
-- Passing `check.py ci` (plus `arch --upstream` upstream) is a mandatory floor, not proof of sound design; report any `SKIP`ped presets explicitly (`ci --strict` for full-matrix claims) and distinguish compile/host-test checks from on-target hardware verification.
-- **Commit format**: Conventional Commits 1.0.0 with layer/subsystem scope. Non-trivial commits add per-module **what & why** bullets and a `Verification:` / `验证：` section (gates run, any `SKIP`s, host/QEMU vs on-target hardware coverage).
+- Passing `ci --strict` (plus `arch --upstream` upstream and QEMU boot→app smoke in CI) is the mandatory floor; report skipped presets and distinguish host/QEMU from on-target hardware.
+- Commit format: Conventional Commits 1.0.0 (`<type>(<scope>): <summary>`), with per-module what/why bullets for non-trivial changes and a `验证：` section naming gates, skips, and host/QEMU vs hardware coverage.

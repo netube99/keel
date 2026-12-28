@@ -36,10 +36,47 @@ jobs:
 
       - name: Run QEMU boot -> app smoke test
         run: |
-          set -e
-          (timeout 2s qemu-system-arm -M mps2-an386 -nographic -monitor none -serial stdio \
+          set -euo pipefail
+          log=/tmp/qemu_boot_app.log
+          qemu-system-arm -M mps2-an386 -nographic -monitor none -serial stdio \
             -kernel build/demo_boot/firmware.elf \
-            -device loader,file=build/demo_app/firmware.elf > /tmp/qemu_boot_app.log) || true
-          cat /tmp/qemu_boot_app.log
-          grep -q "boot demo_app/mps2_an386" /tmp/qemu_boot_app.log
-          grep -q "sample=2" /tmp/qemu_boot_app.log
+            -device loader,file=build/demo_app/firmware.elf > "$log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 100); do
+            if grep -q "sample=2" "$log"; then
+              break
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              break
+            fi
+            sleep 0.1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          cat "$log"
+          grep -q "boot demo_app/mps2_an386" "$log"
+          grep -q "sample=2" "$log"
+
+      - name: Verify demo_* removal leaves skeleton green
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/keel-nodemo && mkdir -p /tmp/keel-nodemo
+          git archive HEAD | tar -x -C /tmp/keel-nodemo
+          cd /tmp/keel-nodemo
+          rm -rf bsp/boards/demo_* bsp/mcu/demo_* bsp/bsp_demo_* drivers/demo_* targets/demo_* tests/demo_tests
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("CMakePresets.json")
+          data = json.loads(p.read_text())
+          keep_cfg = {"_base_host", "host_tests", "host_tests_asan", "host_tests_tsan"}
+          data["configurePresets"] = [
+              x for x in data["configurePresets"] if x.get("name") in keep_cfg
+          ]
+          data["buildPresets"] = [
+              x for x in data["buildPresets"] if x.get("name") in keep_cfg - {"_base_host"}
+          ]
+          p.write_text(json.dumps(data, indent=2) + "\n")
+          PY
+          python3 tools/check.py arch
+          python3 tools/check.py ci --strict

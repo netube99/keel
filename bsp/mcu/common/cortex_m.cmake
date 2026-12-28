@@ -3,7 +3,7 @@ set(KEEL_CORTEX_M_COMMON_DIR "${CMAKE_CURRENT_LIST_DIR}")
 # Attach shared Cortex-M port, fault blackbox, jump primitive and (baremetal only) SysTick
 # timebase to the MCU OBJECT library. FreeRTOS owns SysTick_Handler in RTOS builds.
 function(keel_mcu_add_cortex_m)
-    cmake_parse_arguments(ARG "NO_SYSTICK" "TARGET;CMSIS_HEADER" "" ${ARGN})
+    cmake_parse_arguments(ARG "" "TARGET;CMSIS_HEADER" "" ${ARGN})
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "keel_mcu_add_cortex_m() unknown arguments: ${ARG_UNPARSED_ARGUMENTS}")
     endif()
@@ -18,15 +18,12 @@ function(keel_mcu_add_cortex_m)
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_port.c"
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_fault.c"
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_jump.c"
+        "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c"
     )
-    if(NOT ARG_NO_SYSTICK)
-        set(_systick_src "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c")
-        list(APPEND _cm_srcs "${_systick_src}")
-        if(NOT "${KEEL_TARGET_RUNTIME}" STREQUAL "baremetal")
-            set_source_files_properties("${_systick_src}" PROPERTIES
-                COMPILE_DEFINITIONS "KEEL_CORTEX_M_SYSTICK_NOOP=1"
-            )
-        endif()
+    if(NOT "${KEEL_TARGET_RUNTIME}" STREQUAL "baremetal")
+        set_source_files_properties("${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c" PROPERTIES
+            COMPILE_DEFINITIONS "KEEL_CORTEX_M_SYSTICK_NOOP=1"
+        )
     endif()
 
     target_sources(${ARG_TARGET}

@@ -10,9 +10,6 @@ PHDRS
 {
   text PT_LOAD FLAGS(5); /* R | X */
   data PT_LOAD FLAGS(6); /* R | W */
-#ifdef KEEL_LD_EXTRA_PHDRS_INC
-#include KEEL_LD_EXTRA_PHDRS_INC
-#endif
 }
 
 SECTIONS
@@ -113,10 +110,8 @@ SECTIONS
     *(.tm_clone_table)
     *(.jcr)
     . = ALIGN(4);
-#ifndef KEEL_LD_CUSTOM_RAMFUNC
     *(.ramfunc)
     *(.ramfunc*)
-#endif
     /* Anchor word keeps the data PT_LOAD non-empty even when boot has no initialized data. */
     LONG(0)
     . = ALIGN(32);
@@ -136,10 +131,6 @@ SECTIONS
     PROVIDE(end = .);
     PROVIDE(_end = .);
   } >RAM :NONE
-/* Extra board/vendor sections: bind (NOLOAD) sections to :NONE so they do not inherit .data Flash LMA. */
-#ifdef KEEL_LD_EXTRA_SECTIONS_INC
-#include KEEL_LD_EXTRA_SECTIONS_INC
-#endif
   /* Fault blackbox pinned at the top of physical SRAM; identical across boot/app slots. */
   .ram_fault (NOLOAD) :
   {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""keel quality gates: format, include DAG + LOC budgets, cross clang-tidy, CI, stack, hooks."""
+"""keel quality gates: format, include DAG/isolation, cross clang-tidy, CI, stack, hooks."""
 
 from __future__ import annotations
 
@@ -50,25 +50,11 @@ CXX_NOHEAP_HEADERS = {
 }
 # File-level exception: the newlib-nano syscall shim needs POSIX struct stat / S_IFCHR.
 SYS_STAT_SHIM = "bsp/mcu/common/newlib_noheap_syscalls.c"
-# Native RTOS headers allowed in middleware/rtos/ (extend downstream for other RTOSes).
 RTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",
     "portable.h", "list.h", "mpu_wrappers.h", "croutine.h", "portmacro.h",
 }
-# Upstream skeleton SLOC/file soft consolidation warnings (--upstream); label -> (soft warn, metric key).
-BUDGETS = {
-    "core/": (900, "core"),
-    "CMakeLists.txt": (260, "root_cmake"),
-    "cmake/": (280, "cmake"),
-    "tools/check.py": (600, "check"),
-    "bsp_infra": (1050, "bsp_infra"),
-    "keel_infra": (3100, "infra_total"),
-}
-FILE_CAPS = (("core/*.h", 10), ("bsp/keel_*.h", 2), ("cmake/*.cmake", 5))
-SKIP_DIRS = {".git", "build", "third_party", "tmp", ".cache", "__pycache__"}
-COUNT_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".py", ".cmake", ".inc"}
-
 @dataclass(frozen=True)
 class Preset:
     name: str
@@ -333,13 +319,9 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
     if layer == "drivers":
         return None if inc.startswith(("core/", "drivers/")) else "drivers/ layer rules"
     if layer == "middleware":
-        if inc.startswith("middleware/rtos/") and not rel.startswith("middleware/rtos/"):
-            return "middleware/ isolation (Zone A may not include middleware/rtos/)"
         if inc.startswith(("core/", "drivers/", "middleware/")):
             return None
-        if rtos_hdr:
-            return None if rel.startswith("middleware/rtos/") else "middleware/ layer rules"
-        return None if is_external else "middleware/ layer rules"
+        return "middleware/ layer rules"
     if layer == "bsp":
         if len(parts) == 2 and parts[1].endswith(".h"):  # bsp/*.h contract headers
             if parts[1].startswith("keel_"):
@@ -396,41 +378,37 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
         return "tests/ rules"
     return "known layer rules"
 
-def _count_sloc(path: Path) -> int:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    if path.suffix in {".c", ".h", ".cpp", ".hpp", ".inc"} or path.name.endswith(".ld.S"):
-        return sum(1 for ln in _strip_comments(text).splitlines() if ln.strip())
-    return sum(1 for ln in text.splitlines() if (s := ln.strip()) and not s.startswith("#"))
-
-def _counted_files() -> dict[str, int]:
-    counts: dict[str, int] = {}
+def _repo_files() -> list[str]:
+    res = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"],
+                         cwd=ROOT, capture_output=True)
+    if res.returncode == 0:
+        return sorted(rel for rel in res.stdout.decode("utf-8", "surrogateescape").split("\0") if rel)
+    skip = {".git", "build", "third_party", "tmp", ".cache", "__pycache__"}
+    files: list[str] = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
+        dirnames[:] = sorted(name for name in dirnames if name not in skip)
         for filename in sorted(filenames):
-            path = Path(dirpath) / filename
-            rel = path.relative_to(ROOT)
-            if _has_demo_component(rel.parts):
-                continue
-            if filename == "CMakeLists.txt" or path.suffix in COUNT_SUFFIXES or filename.endswith(".ld.S"):
-                counts[rel.as_posix()] = _count_sloc(path)
-    return counts
+            files.append((Path(dirpath) / filename).relative_to(ROOT).as_posix())
+    return files
 
-def _infra_bucket(rel: str) -> str | None:
-    """Classify a repo-relative path into its keel infrastructure budget bucket, or None for product code."""
-    if rel.startswith("core/"):
-        return "core"
-    if rel == "CMakeLists.txt":
-        return "root_cmake"
-    if rel.startswith("cmake/") and rel.endswith(".cmake") and not rel.startswith("cmake/toolchains/"):
-        return "cmake"
-    if rel == "tools/check.py":
-        return "check"
-    if ((rel.startswith("bsp/keel_") and rel.endswith(".h"))
-            or rel.startswith(("bsp/mcu/common/", "bsp/rtos/"))):
-        return "bsp_infra"
-    if rel.startswith("tests/keel/") or rel == "tests/CMakeLists.txt":
-        return "core_tests"
-    return None
+
+def _upstream_allowed(rel: str) -> bool:
+    """Return True when a repo-relative path is allowed in the upstream keel skeleton."""
+    parts = rel.split("/")
+    if _has_demo_component(parts):
+        return True
+    if len(parts) == 1:
+        return rel in {
+            "AGENTS.md", "README.md", "LICENSE", "CMakeLists.txt", "CMakePresets.json",
+            ".clang-format", ".clang-format-ignore", ".clang-tidy", ".gitignore", ".gitmodules",
+        }
+    if rel.startswith((".github/", "third_party/", "cmake/", "core/", "docs/", "tools/", "tests/keel/", "bsp/mcu/common/", "bsp/rtos/")):
+        return True
+    if rel in {"tests/CMakeLists.txt", "bsp/keel_bsp.h", "bsp/README.md",
+               "drivers/README.md", "middleware/README.md", "core/README.md"}:
+        return True
+    return False
+
 
 def _arch_sources(staged: bool) -> list[tuple[str, str]]:
     if not staged:
@@ -461,61 +439,17 @@ def run_arch(upstream: bool = False, staged: bool = False) -> int:
             reason = _include_violation(rel, match.group(2), match.group(1))
             if reason:
                 violations.append(f"{rel}: include '{match.group(2)}' not permitted by {reason}")
-    counts = _counted_files()
-    values = {"core": 0, "root_cmake": 0, "cmake": 0, "check": 0, "bsp_infra": 0, "core_tests": 0}
-    product_files: list[str] = []
-    product_loc = 0
-    for rel, loc in counts.items():
-        bucket = _infra_bucket(rel)
-        if bucket is None:
-            product_loc += loc
-            product_files.append(rel)
-        else:
-            values[bucket] += loc
-    values["infra_total"] = sum(v for k, v in values.items() if k != "core_tests")
-    warnings: list[str] = []
     if upstream:
-        for label, (soft, key) in BUDGETS.items():
-            val = values[key]
-            if val > soft:
-                warnings.append(f"{label} SLOC {val} > soft {soft}")
-        for pat, cap in FILE_CAPS:
-            cnt = sum(1 for p in ROOT.glob(pat) if p.is_file())
-            if cnt > cap:
-                warnings.append(f"{pat} file count {cnt} > {cap}")
-        product_set = set(product_files)
-        for dirpath, dirnames, filenames in os.walk(ROOT):
-            dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
-            for filename in sorted(filenames):
-                rel = (Path(dirpath) / filename).relative_to(ROOT).as_posix()
-                parts = rel.split("/")
-                is_layer_readme = len(parts) == 2 and filename == "README.md"
-                if (
-                    _has_demo_component(tuple(parts))
-                    or _infra_bucket(rel) is not None
-                    or rel == "tools/pre-commit"
-                    or is_layer_readme
-                    or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")
-                ):
-                    continue
-                product_set.add(rel)
-        for rel in sorted(product_set):
-            violations.append(
-                f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
-            )
-    elif values["core"] > BUDGETS["core/"][0]:
-        warnings.append(
-            f"core/ SLOC {values['core']} > soft {BUDGETS['core/'][0]} (prefer middleware/ for product logic)"
-        )
-    for line in warnings:
-        print(f"[budget] WARN: {line}", file=sys.stderr)
+        for rel in _repo_files():
+            if not _upstream_allowed(rel):
+                violations.append(
+                    f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
+                )
     if violations:
         for line in violations:
             print(line, file=sys.stderr)
         return 1
-    print(f"[arch] OK ({len(files)} files, core={values['core']}, cmake={values['cmake']}, "
-          f"bsp_infra={values['bsp_infra']}, check={values['check']}, "
-          f"keel_infra={values['infra_total']}, core_tests={values['core_tests']}, product={product_loc})")
+    print(f"[arch] OK ({len(files)} files)")
     return 0
 
 # --- lint: cross-toolchain clang-tidy
@@ -791,9 +725,9 @@ def main() -> int:
     p_format = sub.add_parser("format", help="Format project C/H files with clang-format")
     p_format.add_argument("--check", action="store_true", help="Check without modifying")
     p_format.add_argument("--staged", action="store_true", help="Only staged git files")
-    p_arch = sub.add_parser("arch", help="Check include DAG/isolation and LOC budgets")
+    p_arch = sub.add_parser("arch", help="Check include DAG/isolation and upstream purity")
     p_arch.add_argument("--upstream", action="store_true",
-                        help="Enforce upstream SLOC/file budgets and skeleton purity")
+                        help="Enforce upstream skeleton purity (no non-demo product files)")
     p_arch.add_argument("--staged", action="store_true", help="Scan staged git blobs")
     p_lint = sub.add_parser("lint", parents=[jobs], help="Run cross-toolchain clang-tidy")
     p_lint.add_argument("--preset", default=None, help="Lint a single preset")

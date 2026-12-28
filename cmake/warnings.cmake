@@ -1,7 +1,6 @@
 # Scoped compiler warning & reproducibility targets for project-owned code (BARR-C:2018 alignment).
 # Never apply globally; link explicitly to self-written targets only.
 option(ENABLE_WERROR "Treat compiler warnings as errors on project targets" OFF)
-set(KEEL_STACK_USAGE_LIMIT "" CACHE STRING "Optional per-function stack usage limit override (bytes)")
 
 # Reproducible build path mapping (strips host absolute paths from __FILE__ & debug info).
 add_library(keel_repro_flags INTERFACE)
@@ -62,8 +61,6 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             set(_keel_task_lim "320")
             if(DEFINED KEEL_TARGET_STACK_LIMIT AND NOT "${KEEL_TARGET_STACK_LIMIT}" STREQUAL "")
                 set(_keel_task_lim "${KEEL_TARGET_STACK_LIMIT}")
-            elseif(NOT "${KEEL_STACK_USAGE_LIMIT}" STREQUAL "")
-                set(_keel_task_lim "${KEEL_STACK_USAGE_LIMIT}")
             endif()
             set(_keel_base_lim "320")
             if(_keel_task_lim LESS 320)
