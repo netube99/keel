@@ -35,6 +35,7 @@ function(keel_firmware_artifacts TARGET_NAME)
         COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${TARGET_NAME}>" "${_dir}/${TARGET_NAME}.bin"
         COMMAND "${CMAKE_OBJCOPY}" -O ihex "$<TARGET_FILE:${TARGET_NAME}>" "${_dir}/${TARGET_NAME}.hex"
         COMMAND "${CMAKE_SIZE}" --format=berkeley "$<TARGET_FILE:${TARGET_NAME}>"
+        BYPRODUCTS "${_dir}/${TARGET_NAME}.bin" "${_dir}/${TARGET_NAME}.hex"
         COMMENT "Generating ${TARGET_NAME}.bin/.hex and size report"
         VERBATIM
     )

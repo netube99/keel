@@ -7,7 +7,7 @@
 /* Cortex-M4F processor configuration for ARM MPS2-AN386 (QEMU mps2-an386) */
 /* clang-format off */
 /* Reason: CMSIS-Core fixed processor configuration macro and IRQn_Type names */
-/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
+/* NOLINTBEGIN(readability-identifier-naming) */
 #define __CM4_REV                 0x0001U
 #define __MPU_PRESENT             1U
 #define __VTOR_PRESENT            1U
@@ -29,7 +29,7 @@ typedef enum
     UART0RX_IRQn          = 0,
     UART0TX_IRQn          = 1
 } IRQn_Type;
-/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
+/* NOLINTEND(readability-identifier-naming) */
 /* clang-format on */
 
 #include "core_cm4.h"

@@ -13,7 +13,7 @@ keel_err_t keel_bsp_diag_init(void)
 
 void keel_bsp_emergency_write(const char *data, size_t len)
 {
-    bsp_rtt_log_sink(data, len, NULL);
+    bsp_rtt_emergency_write(data, len);
 }
 
 #elif defined(BOARD_DIAG_UART)

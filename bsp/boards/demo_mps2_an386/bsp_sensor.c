@@ -19,7 +19,6 @@ const demo_sensor_ops_t *bsp_demo_sensor_ops(void)
 {
     static const demo_sensor_ops_t k_ops = {
         .read_raw = board_sensor_read_raw,
-        .ctx = NULL,
     };
     return &k_ops;
 }

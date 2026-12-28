@@ -1,5 +1,6 @@
 #ifndef CORE_RESET_H
 #define CORE_RESET_H
+#include "core/types.h"
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C"

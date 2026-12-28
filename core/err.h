@@ -1,5 +1,6 @@
 #ifndef CORE_ERR_H
 #define CORE_ERR_H
+#include "core/types.h"
 #ifdef __cplusplus
 extern "C"
 {

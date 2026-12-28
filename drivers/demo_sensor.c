@@ -2,13 +2,15 @@
 
 #include <stddef.h>
 
-keel_err_t demo_sensor_init(demo_sensor_t *dev, const demo_sensor_ops_t *ops, uint32_t max_retries)
+keel_err_t demo_sensor_init(demo_sensor_t *dev, const demo_sensor_ops_t *ops, void *ctx,
+                            uint32_t max_retries)
 {
     if ((dev == NULL) || (ops == NULL) || (ops->read_raw == NULL))
     {
         return KEEL_ERR_INVALID_ARG;
     }
     dev->ops = ops;
+    dev->ctx = ctx;
     dev->max_retries = max_retries;
     return KEEL_OK;
 }
@@ -24,7 +26,7 @@ keel_err_t demo_sensor_read_centi_c(const demo_sensor_t *dev, int32_t *out_centi
     for (uint32_t attempt = 0u;; attempt++)
     {
         int32_t raw = 0;
-        keel_err_t err = dev->ops->read_raw(dev->ops->ctx, &raw);
+        keel_err_t err = dev->ops->read_raw(dev->ctx, &raw);
         if (err == KEEL_ERR_BUSY)
         {
             if (attempt >= dev->max_retries)

@@ -1,5 +1,6 @@
 #ifndef CORE_LOG_H
 #define CORE_LOG_H
+#include "core/types.h"
 #include <stdbool.h>
 #include <stddef.h>
 #ifdef __cplusplus
@@ -28,8 +29,9 @@ typedef void (*keel_log_unlock_fn_t)(void *ctx);
 #if KEEL_LOG_COMPILE_LEVEL >= KEEL_LOG_LEVEL_VAL_ERROR
 /** Configure sink (startup, single-threaded); timestamps come from keel_tick_ms(). */
 void keel_log_init(keel_log_write_fn_t write_fn, const void *ctx);
-/** Multi-task serialization hooks; false lock return drops the line. Register only after any
- *  pre-scheduler log output when callbacks invoke blocking RTOS primitives. */
+/** Multi-task serialization hooks (startup, single-threaded); false lock return drops the line.
+ *  Register only after any pre-scheduler log output when callbacks invoke blocking RTOS
+ *  primitives. */
 void keel_log_set_lock(keel_log_lock_fn_t lock_fn, keel_log_unlock_fn_t unlock_fn, void *ctx);
 /** Lockless panic mode (single-core, IRQs masked): sets optional sink, releases panic flag,
  *  and skips keel_tick_ms() so above-syscall ISRs never re-enter RTOS priority assertions. */

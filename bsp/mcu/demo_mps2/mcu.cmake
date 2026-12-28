@@ -10,13 +10,14 @@ add_library(keel_arch_flags INTERFACE)
 set(_arch_cpu -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard)
 target_compile_options(keel_arch_flags INTERFACE
     ${_arch_cpu}
+    -g
     -ffunction-sections
     -fdata-sections
 )
 target_link_options(keel_arch_flags INTERFACE
     ${_arch_cpu}
+    -g
     --specs=nano.specs
-    --specs=nosys.specs
     -Wl,--gc-sections
     -Wl,--fatal-warnings
     -Wl,--print-memory-usage

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Reason: linker script symbols and standard CMSIS exception handler names */
-/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
+/* NOLINTBEGIN(readability-identifier-naming) */
 extern uint32_t _estack;
 extern const uint32_t _sidata[];
 extern uint32_t _sdata[];
@@ -49,6 +49,9 @@ KEEL_USED KEEL_SECTION(".isr_vector") const isr_fn_t g_pfnVectors[18] = {
     Default_Handler,
 };
 
+/* NOLINTEND(readability-identifier-naming) */
+
+/* NOLINTNEXTLINE(readability-identifier-naming) */
 void Default_Handler(void)
 {
     for (;;)
@@ -57,6 +60,7 @@ void Default_Handler(void)
     }
 }
 
+/* NOLINTNEXTLINE(readability-identifier-naming) */
 void Reset_Handler(void)
 {
     const uint32_t *src = _sidata;
@@ -88,4 +92,3 @@ void Reset_Handler(void)
         __WFI();
     }
 }
-/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */

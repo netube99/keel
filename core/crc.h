@@ -1,5 +1,6 @@
 #ifndef CORE_CRC_H
 #define CORE_CRC_H
+#include "core/types.h"
 #include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus

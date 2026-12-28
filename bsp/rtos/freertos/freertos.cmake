@@ -1,6 +1,9 @@
 # Build FreeRTOS-Kernel + keel_rtos with caller-delegated portable sources & include paths.
 function(keel_freertos_add_port)
     cmake_parse_arguments(ARG "POSIX" "" "SRCS;INC;LIBS" ${ARGN})
+    if(ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "keel_freertos_add_port() unknown arguments: ${ARG_UNPARSED_ARGUMENTS}")
+    endif()
 
     set(_freertos_src_dir "${CMAKE_SOURCE_DIR}/third_party/freertos_kernel")
     if(NOT EXISTS "${_freertos_src_dir}/tasks.c")
@@ -26,7 +29,7 @@ function(keel_freertos_add_port)
     )
 
     # Target-scoped RTOS macros (never global add_compile_definitions: Zone A stays isolated)
-    target_compile_definitions(freertos_kernel PUBLIC KEEL_USE_FREERTOS=1)
+    target_compile_definitions(freertos_kernel PUBLIC KEEL_USE_RTOS=1 KEEL_USE_FREERTOS=1)
     if(ARG_POSIX)
         target_compile_definitions(freertos_kernel PUBLIC KEEL_FREERTOS_PORT_POSIX=1)
         target_compile_definitions(freertos_kernel PRIVATE _GNU_SOURCE)
@@ -34,6 +37,8 @@ function(keel_freertos_add_port)
 
     target_include_directories(freertos_kernel
         SYSTEM PUBLIC ${_freertos_src_dir}/include ${ARG_INC}
+    )
+    target_include_directories(freertos_kernel
         PUBLIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}
     )
     # Expose ONLY cfg/freertos/ so callers see freertos_port_cfg.h without leaking the board root.

@@ -18,6 +18,11 @@ void bsp_rtt_init(void);
  */
 void bsp_rtt_log_sink(const char *data, size_t len, const void *ctx);
 
+/**
+ * @brief Lock-free best-effort emergency output (fault path; IRQs masked).
+ */
+void bsp_rtt_emergency_write(const char *data, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

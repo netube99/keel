@@ -47,17 +47,17 @@ python3 tools/check.py format                 # Format project C/H/C++ files (BA
 python3 tools/check.py arch                   # ~100 ms #include DAG & LOC budget check
 python3 tools/check.py lint --preset <name>   # Cross-toolchain clang-tidy for one preset
 python3 tools/check.py all                    # Format check + arch + parallel clang-tidy
-python3 tools/check.py ci [--strict]          # Full -Werror preset build & ctest matrix (--strict fails on skipped presets)
-python3 tools/check.py stack [--preset <p>]   # Per-function stack usage report from .su files
+python3 tools/check.py ci [--strict]          # Full -Werror build/ctest/lint + firmware stack --fail-dynamic (--strict fails on skipped presets)
+python3 tools/check.py stack [--preset <p>]   # Per-function stack usage report from .su files (CI runs --fail-dynamic on firmware presets)
 python3 tools/check.py install-hooks          # Install git pre-commit hook (format + arch)
 ```
 
 ## Starting a Real Product from `keel`
 
-> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** (e.g. a release tarball from `https://github.com/netube99/keel/releases` or `git clone --branch v0.1.1 --depth 1 https://github.com/netube99/keel.git`, then re-initialize your product repo) rather than tracking `main` loosely, so every product can trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
+> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** using `git clone --recursive --branch v0.1.1 --depth 1 https://github.com/netube99/keel.git` (the GitHub release tarball does **not** include git submodules; if you extract a tarball you must populate `third_party/` separately), then re-initialize your product repo after the recursive clone so submodule contents are present. Every product can then trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
 
 1. **Add your board & MCU port**: Create `bsp/mcu/<mcu>/` and `bsp/boards/<board>/` (`board_memmap.h` + `board.ld.S`) following [bsp/README.md](bsp/README.md).
 2. **Adapt platform infrastructure in place (when needed)**: Once bootstrapped into a product repo, you own the skeleton under the Tier 0/1/2 boundaries in [AGENTS.md](AGENTS.md) and [bsp/README.md](bsp/README.md) (`tools/check.py arch` enforces DAG/isolation without hard SLOC caps downstream; `--upstream` is for upstream `keel` CI).
 3. **Create your firmware target(s)**: Add `targets/<app>/main.c` (owning `int main(void)`) and `targets/<app>/target.cmake` (declaring `KEEL_TARGET_VERSION`, `baremetal` or `freertos`, and required `drivers/` / `middleware/`), then add presets in `CMakePresets.json`. For multi-firmware products, add `targets/boot/` sharing the board's `board_memmap.h` slots.
 4. **Remove upstream `demo_*` exemplars (optional)**: All `demo_*` / `bsp_demo_*` paths (`bsp/bsp_demo_*`, `bsp/boards/demo_*`, `bsp/mcu/demo_*`, `drivers/demo_*`, `targets/demo_*`, `tests/demo_*`) are isolated upstream CI references — delete them cleanly (`git rm -r`) and remove the `demo_boot` / `demo_app` / `demo_app_rtt` entries from `CMakePresets.json` whenever your own product presets are in place.
-5. **Add product host unit tests (optional)**: Place product tests under `tests/product/` with a `CMakeLists.txt` using `keel_add_host_test(<name> [FREERTOS] SRCS ... DRIVERS ... MIDDLEWARE ... LIBS ...)`; `tests/CMakeLists.txt` includes it automatically.
+5. **Add product host unit tests (optional)**: Place product tests under `tests/product/` with a `CMakeLists.txt` using `keel_add_host_test(<name> [FREERTOS] SRCS ... DRIVERS ... MIDDLEWARE ... LIBS ... DEFS ...)`; `tests/CMakeLists.txt` includes it automatically.

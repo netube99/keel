@@ -45,7 +45,7 @@ KEEL_STATIC_ASSERT(CHAR_BIT == 8, "keel requires 8-bit char targets (CHAR_BIT ==
 #else
 #define KEEL_NORETURN _Noreturn
 #endif
-#if defined(KEEL_ZONE_A) && defined(KEEL_USE_FREERTOS)
-#error "Zone A code must not link RTOS targets or inherit KEEL_USE_FREERTOS"
+#if defined(KEEL_ZONE_A) && defined(KEEL_USE_RTOS)
+#error "Zone A code must not link RTOS targets or inherit KEEL_USE_RTOS"
 #endif
 #endif /* CORE_TYPES_H */

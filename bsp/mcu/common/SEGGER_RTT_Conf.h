@@ -12,6 +12,14 @@
 #ifndef RTT_USE_ASM
 #define RTT_USE_ASM                         0
 #endif
+/* RTT_USE_ASM 0 skips SEGGER_RTT.h's architecture DMB block; provide the barrier here for
+ * out-of-order cores (Cortex-M7 / Armv8-M Mainline) so ring-buffer publishes are ordered. */
+#if defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__) || \
+    defined(__ARM_ARCH_8M_BASE__)
+#ifndef RTT__DMB
+#define RTT__DMB() __asm volatile("dmb" ::: "memory")
+#endif
+#endif
 #ifndef SEGGER_RTT_MAX_NUM_UP_BUFFERS
 #define SEGGER_RTT_MAX_NUM_UP_BUFFERS       (1)
 #endif
@@ -47,11 +55,16 @@
         unsigned int keel_rtt_basepri;                                                             \
         __asm volatile("mrs %0, basepri\n\t"                                                       \
                        "msr basepri_max, %1\n\t"                                                   \
+                       "isb\n\t"                                                                  \
+                       "dsb\n\t"                                                                  \
                        : "=&r"(keel_rtt_basepri)                                                   \
                        : "r"((unsigned int)(SEGGER_RTT_MAX_INTERRUPT_PRIORITY))                    \
                        : "memory");
 #define SEGGER_RTT_UNLOCK()                                                                        \
-        __asm volatile("msr basepri, %0\n\t" : : "r"(keel_rtt_basepri) : "memory");                \
+        __asm volatile("msr basepri, %0\n\t"                                                       \
+                       "isb\n\t"                                                                  \
+                       "dsb\n\t"                                                                  \
+                       : : "r"(keel_rtt_basepri) : "memory");                                   \
     }
 #endif
 #endif

@@ -2,4 +2,4 @@
 set -e
 
 python3 tools/check.py format --check --staged
-exec python3 tools/check.py arch
+exec python3 tools/check.py arch --staged

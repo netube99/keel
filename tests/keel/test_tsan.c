@@ -98,7 +98,8 @@ static void *tsan_consumer(void *arg)
 }
 int main(void)
 {
-    pthread_t prod = 0, cons = 0;
+    pthread_t prod;
+    pthread_t cons;
     TEST_ASSERT(keel_ringbuf_init(&g_rb, g_buf, sizeof(g_buf)) == KEEL_OK);
     g_rb.head = g_rb.tail = SIZE_MAX - 1024u;
     TEST_ASSERT(pthread_create(&prod, NULL, tsan_producer, NULL) == 0);

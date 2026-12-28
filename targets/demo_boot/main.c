@@ -4,12 +4,11 @@
 
 int main(void)
 {
-    if (keel_bsp_clock_init() != KEEL_OK)
-    {
-        keel_bsp_fatal(KEEL_ERR_FAIL);
-    }
+    keel_err_t err = keel_bsp_clock_init();
 
-    /* Inspect .ram_fault without clearing so the app slot can still report it. */
-    (void)keel_bsp_peek_fault(NULL);
+    if (err != KEEL_OK)
+    {
+        keel_bsp_fatal(err);
+    }
     cortex_m_jump_to_image(BOARD_APP_ORIGIN);
 }

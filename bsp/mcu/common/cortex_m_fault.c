@@ -17,10 +17,10 @@
 #define FAULT_STATE_SAVED 0xF017A002u
 
 /* Reason: linker script SRAM boundary symbols */
-/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
+/* NOLINTBEGIN(readability-identifier-naming) */
 extern uint8_t _sram_start[];
 extern uint8_t _sram_end[];
-/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
+/* NOLINTEND(readability-identifier-naming) */
 
 /* CRC32-sealed record pinned in the top-of-SRAM `.ram_fault` section across resets */
 typedef struct
@@ -61,7 +61,7 @@ static void fault_enter_emergency(void)
     __DSB();
     __ISB();
 #endif
-    if (g_fault_state != FAULT_STATE_HOOK)
+    if ((g_fault_state != FAULT_STATE_HOOK) && (g_fault_state != FAULT_STATE_SAVED))
     {
         g_fault_state = FAULT_STATE_HOOK;
         __DSB();
@@ -106,7 +106,6 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
 
 static KEEL_NORETURN void fault_reset_forever(void)
 {
-    g_fault_state = 0u;
     __DSB();
     NVIC_SystemReset();
     for (;;)
@@ -132,7 +131,6 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
     {
         fault_reset_forever();
     }
-    fault_enter_emergency();
     /* Only trust an exception frame that is 4-byte aligned inside usable SRAM and stacked. */
     frame_valid = (addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
                   (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u);
@@ -150,6 +148,7 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
         pc = frame[6];
         psr = frame[7];
     }
+    fault_enter_emergency();
     fault_record_store(fault_type, pc, lr, psr, (uint32_t)addr, 0u, (int32_t)KEEL_ERR_FAIL, true);
     fault_reset_forever();
 }
@@ -263,6 +262,10 @@ KEEL_NORETURN void keel_assert_fail(const char *file, uint32_t line)
 {
     uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
 
+    if (g_fault_state == FAULT_STATE_SAVED)
+    {
+        fault_reset_forever();
+    }
     fault_enter_emergency();
     fault_record_store((uint32_t)KEEL_BSP_FAULT_FATAL, 0u, caller_lr, 0u, fault_active_sp(), line,
                        (int32_t)KEEL_ERR_FAIL, false);
@@ -282,6 +285,10 @@ KEEL_NORETURN void keel_bsp_fatal(keel_err_t err)
 {
     uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
 
+    if (g_fault_state == FAULT_STATE_SAVED)
+    {
+        fault_reset_forever();
+    }
     fault_enter_emergency();
     fault_record_store((uint32_t)KEEL_BSP_FAULT_FATAL, 0u, caller_lr, 0u, fault_active_sp(), 0u,
                        (int32_t)err, false);

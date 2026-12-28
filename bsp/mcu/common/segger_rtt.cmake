@@ -8,6 +8,8 @@ if(NOT TARGET keel_segger_rtt)
     add_library(segger_rtt STATIC ${SEGGER_RTT_SRC_DIR}/RTT/SEGGER_RTT.c)
     target_include_directories(segger_rtt
         SYSTEM PUBLIC ${SEGGER_RTT_SRC_DIR}/RTT
+    )
+    target_include_directories(segger_rtt
         PUBLIC ${CMAKE_CURRENT_LIST_DIR}
     )
     # Expose ONLY board cfg/rtt/ for optional segger_rtt_board_cfg.h (never leak KEEL_BOARD_DIR).

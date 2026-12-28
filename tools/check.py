@@ -27,16 +27,19 @@ COMMENT_OR_STR_RE = re.compile(
     r'"(?:\\.|[^"\\\n])*"|(?:\bu8|(?<![0-9A-Fa-f]))\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/',
     re.DOTALL,
 )
-INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^">]+)[">]', re.MULTILINE)
+INCLUDE_RE = re.compile(r'^\s*(?:#|%:)\s*include\s*([<"])([^">]+)[">]', re.MULTILINE)
 SU_LINE_RE = re.compile(r"^(.+?):(\d+):(\d+):(.+?)\t(\d+)\t(\S+)$")
 
-# C17 standard headers (+ <atomic> for C++17 consumer compatibility).
+# C17 standard headers (core/ is restricted to the freestanding subset + <string.h>).
 C17_HEADERS = {
     "assert.h", "complex.h", "ctype.h", "errno.h", "fenv.h", "float.h", "inttypes.h",
     "iso646.h", "limits.h", "locale.h", "math.h", "setjmp.h", "signal.h", "stdalign.h",
     "stdarg.h", "stdatomic.h", "stdbool.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h",
     "stdnoreturn.h", "string.h", "tgmath.h", "time.h", "uchar.h", "wchar.h", "wctype.h",
-    "atomic",
+}
+CORE_ALLOWED_HEADERS = {
+    "float.h", "iso646.h", "limits.h", "stdalign.h", "stdarg.h", "stdatomic.h",
+    "stdbool.h", "stddef.h", "stdint.h", "stdnoreturn.h", "string.h",
 }
 # Non-allocating C++17 standard headers allowed in .cpp/.hpp translation units.
 CXX_NOHEAP_HEADERS = {
@@ -51,15 +54,16 @@ SYS_STAT_SHIM = "bsp/mcu/common/newlib_noheap_syscalls.c"
 RTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",
+    "portable.h", "list.h", "mpu_wrappers.h", "croutine.h", "portmacro.h",
 }
 # Upstream skeleton SLOC/file soft consolidation warnings (--upstream); label -> (soft warn, metric key).
 BUDGETS = {
-    "core/": (900, 1000, "core"),
-    "CMakeLists.txt": (260, 300, "root_cmake"),
-    "cmake/": (280, 320, "cmake"),
-    "tools/check.py": (600, 650, "check"),
-    "bsp_infra": (1050, 1250, "bsp_infra"),
-    "keel_infra": (3100, 3500, "infra_total"),
+    "core/": (900, "core"),
+    "CMakeLists.txt": (260, "root_cmake"),
+    "cmake/": (280, "cmake"),
+    "tools/check.py": (600, "check"),
+    "bsp_infra": (1050, "bsp_infra"),
+    "keel_infra": (3100, "infra_total"),
 }
 FILE_CAPS = (("core/*.h", 10), ("bsp/keel_*.h", 2), ("cmake/*.cmake", 5))
 SKIP_DIRS = {".git", "build", "third_party", "tmp", ".cache", "__pycache__"}
@@ -147,15 +151,16 @@ def run_format(check_only: bool, staged: bool = False) -> int:
         print("ERROR: clang-format not found in PATH", file=sys.stderr)
         return 1
     if staged:
-        res = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
-                             cwd=ROOT, capture_output=True, text=True)
+        res = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
+                             cwd=ROOT, capture_output=True)
         if res.returncode != 0:
-            sys.stderr.write(res.stderr)
+            sys.stderr.write(res.stderr.decode("utf-8", errors="replace"))
             return res.returncode
-        rels = [line for line in res.stdout.splitlines()
-                if line.split("/", 1)[0] in SELF_DIRS
+        rels = [line for line in res.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+                if line and line.split("/", 1)[0] in SELF_DIRS
                 and Path(line).suffix in C_EXTENSIONS]
         if check_only:
+            failed = []
             for rel in rels:
                 blob = subprocess.run(["git", "show", f":{rel}"], cwd=ROOT, capture_output=True)
                 if blob.returncode != 0:
@@ -163,9 +168,13 @@ def run_format(check_only: bool, staged: bool = False) -> int:
                     return blob.returncode
                 chk = subprocess.run([clang_format, "--dry-run", "--Werror",
                                       f"--assume-filename={ROOT / rel}"],
-                                     input=blob.stdout, cwd=ROOT)
+                                     input=blob.stdout, cwd=ROOT, capture_output=True)
                 if chk.returncode != 0:
-                    return chk.returncode
+                    failed.append(rel)
+                    err = chk.stderr.decode("utf-8", errors="replace").replace("<stdin>", rel)
+                    sys.stderr.write(err)
+            if failed:
+                return 1
             print(f"[format:check] OK ({len(rels)} files)")
             return 0
         files = [ROOT / rel for rel in rels if (ROOT / rel).is_file()]
@@ -182,13 +191,107 @@ def run_format(check_only: bool, staged: bool = False) -> int:
 # --- arch: include DAG + demo isolation + LOC budgets
 def _strip_comments(text: str) -> str:
     # Join C line continuations first; literal #include scan only (macro includes not covered).
-    text = text.replace("\\\n", "")
-    def _replace(match: re.Match[str]) -> str:
-        token = match.group(0)
-        if not token.startswith("/"):
-            return token
-        return "\n" * token.count("\n") if token.startswith("/*") else ""
-    return COMMENT_OR_STR_RE.sub(_replace, text)
+    text = text.replace("\\\r\n", "").replace("\\\n", "")
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    state = "normal"
+    raw_end = ""
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if state == "line":
+            if ch == "\n":
+                state = "normal"
+                out.append(ch)
+            i += 1
+            continue
+        if state == "block":
+            if ch == "*" and nxt == "/":
+                state = "normal"
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append(ch)
+                i += 1
+            continue
+        if state in ("string", "char"):
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if (state == "string" and ch == '"') or (state == "char" and ch == "'"):
+                state = "normal"
+            i += 1
+            continue
+        if state == "raw":
+            if text.startswith(raw_end, i):
+                out.append(raw_end)
+                i += len(raw_end)
+                state = "normal"
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        # normal state
+        if ch == "/" and nxt == "/":
+            state = "line"
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            state = "block"
+            i += 2
+            continue
+        if ch == '"':
+            state = "string"
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "'":
+            # Avoid C++14 digit separators (1'000) being treated as char literals.
+            prev = text[i - 1] if i > 0 else ""
+            if prev.isalnum():
+                out.append(ch)
+                i += 1
+                continue
+            state = "char"
+            out.append(ch)
+            i += 1
+            continue
+        if ch in ("R", "u", "U", "L") or ch == "u":
+            # C++ raw string prefix: R"delim(...)delim" (optionally u8/u/U/L).
+            j = i
+            if text.startswith("u8", j):
+                j += 2
+            elif ch in ("u", "U", "L"):
+                j += 1
+            if j < n and text[j] == "R" and j + 1 < n and text[j + 1] == '"':
+                k = j + 2
+                delim = []
+                while k < n and text[k] != "(" and text[k] != "\n" and len(delim) < 16:
+                    delim.append(text[k])
+                    k += 1
+                if k < n and text[k] == "(":
+                    out.append(text[i:k + 1])
+                    raw_end = ")" + "".join(delim) + '"'
+                    state = "raw"
+                    i = k + 1
+                    continue
+        if ch == "<":
+            line_start = "".join(out).rsplit("\n", 1)[-1]
+            if re.search(r"(?:^|\n)\s*(?:#|%:)\s*include\s*$", "\n" + line_start):
+                # Preserve header-name token verbatim so // inside <...> is not a comment.
+                j = i + 1
+                while j < n and text[j] not in ">\n":
+                    j += 1
+                if j < n and text[j] == ">":
+                    out.append(text[i:j + 1])
+                    i = j + 1
+                    continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 def _has_demo_component(path: str | tuple[str, ...]) -> bool:
     parts = path.split("/") if isinstance(path, str) else path
@@ -209,7 +312,12 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
     if raw_inc.startswith("/") or ".." in raw_inc.split("/"):
         return "path rules (absolute or '..' includes are forbidden)"
     inc = posixpath.normpath(raw_inc)
+    parts = rel.split("/")
+    layer = parts[0]
+    is_external = not inc.startswith(tuple(f"{d}/" for d in SELF_DIRS))
     if delim == "<" and inc in C17_HEADERS:
+        if layer == "core" and inc not in CORE_ALLOWED_HEADERS:
+            return "core/ freestanding header rules"
         return None
     if delim == "<" and rel.endswith((".cpp", ".hpp")) and inc in CXX_NOHEAP_HEADERS:
         return None
@@ -218,8 +326,6 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
         return None
     if not _has_demo_component(rel) and _has_demo_component(inc):
         return "demo isolation (non-demo files may not include demo_* headers)"
-    parts = rel.split("/")
-    layer = parts[0]
     no_slash = "/" not in inc
     rtos_hdr = inc in RTOS_NATIVE_HEADERS
     if layer == "core":
@@ -231,7 +337,9 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             return "middleware/ isolation (Zone A may not include middleware/rtos/)"
         if inc.startswith(("core/", "drivers/", "middleware/")):
             return None
-        return None if rtos_hdr and rel.startswith("middleware/rtos/") else "middleware/ layer rules"
+        if rtos_hdr:
+            return None if rel.startswith("middleware/rtos/") else "middleware/ layer rules"
+        return None if is_external else "middleware/ layer rules"
     if layer == "bsp":
         if len(parts) == 2 and parts[1].endswith(".h"):  # bsp/*.h contract headers
             if parts[1].startswith("keel_"):
@@ -247,6 +355,9 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             return "bsp/mcu/ isolation (board/RTOS headers forbidden)"
         if sub == "rtos" and inc in ("board.h", "board_memmap.h"):
             return "bsp/rtos/ isolation (board headers forbidden)"
+        if sub in ("mcu", "rtos") and inc.startswith("bsp/") and inc.count("/") == 1 and \
+                inc.endswith(".h") and inc != "bsp/keel_bsp.h":
+            return f"bsp/{sub}/ isolation (only bsp/keel_bsp.h is permitted at bsp/ root)"
         forbidden = {
             "mcu": ("bsp/boards/", "bsp/rtos/", "bsp/bsp_", "targets/"),
             "boards": ("targets/",),
@@ -263,7 +374,6 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             if inc.split("/")[2] not in ("common", own_board):
                 return "bsp/boards/<board>/ isolation (sibling board include)"
         prefixes = ("core/", "drivers/", "bsp/") if sub == "boards" else ("core/", "bsp/")
-        is_external = not inc.startswith(tuple(f"{d}/" for d in SELF_DIRS))
         return None if inc.startswith(prefixes) or is_external else f"bsp/{sub}/ rules"
     if layer == "targets":
         target = parts[1] if len(parts) >= 3 else ""
@@ -277,7 +387,7 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             return "targets/<t>/ isolation (cross-target includes are forbidden)"
         if inc.startswith(("bsp/keel_", "bsp/bsp_", "bsp/mcu/common/")):
             return None
-        return None if (inc in ("board.h", "board_memmap.h") or rtos_hdr) else "targets/<t>/ rules"
+        return None if (inc in ("board.h", "board_memmap.h") or rtos_hdr or is_external) else "targets/<t>/ rules"
     if layer == "tests":
         if inc.startswith("targets/"):
             return "tests/ isolation (targets/ includes are forbidden)"
@@ -288,7 +398,7 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
 
 def _count_sloc(path: Path) -> int:
     text = path.read_text(encoding="utf-8", errors="replace")
-    if path.suffix in {".c", ".h", ".cpp", ".inc"} or path.name.endswith(".ld.S"):
+    if path.suffix in {".c", ".h", ".cpp", ".hpp", ".inc"} or path.name.endswith(".ld.S"):
         return sum(1 for ln in _strip_comments(text).splitlines() if ln.strip())
     return sum(1 for ln in text.splitlines() if (s := ln.strip()) and not s.startswith("#"))
 
@@ -322,13 +432,31 @@ def _infra_bucket(rel: str) -> str | None:
         return "core_tests"
     return None
 
-def run_arch(upstream: bool = False) -> int:
+def _arch_sources(staged: bool) -> list[tuple[str, str]]:
+    if not staged:
+        return [(path.relative_to(ROOT).as_posix(),
+                 path.read_text(encoding="utf-8", errors="replace"))
+                for path in iter_files(SELF_DIRS, ARCH_EXTENSIONS)]
+    res = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
+                         cwd=ROOT, capture_output=True)
+    if res.returncode != 0:
+        sys.stderr.write(res.stderr.decode("utf-8", errors="replace"))
+        return []
+    out = []
+    for rel in res.stdout.decode("utf-8", errors="surrogateescape").split("\0"):
+        if not rel or rel.split("/", 1)[0] not in SELF_DIRS or Path(rel).suffix not in ARCH_EXTENSIONS:
+            continue
+        blob = subprocess.run(["git", "show", f":{rel}"], cwd=ROOT, capture_output=True)
+        if blob.returncode == 0:
+            out.append((rel, blob.stdout.decode("utf-8", errors="replace")))
+    return out
+
+def run_arch(upstream: bool = False, staged: bool = False) -> int:
     files = iter_files(SELF_DIRS, ARCH_EXTENSIONS)
     violations: list[str] = []
     _load_target_boards()
-    for path in files:
-        rel = path.relative_to(ROOT).as_posix()
-        text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+    for rel, raw_text in _arch_sources(staged):
+        text = _strip_comments(raw_text)
         for match in INCLUDE_RE.finditer(text):
             reason = _include_violation(rel, match.group(2), match.group(1))
             if reason:
@@ -347,7 +475,7 @@ def run_arch(upstream: bool = False) -> int:
     values["infra_total"] = sum(v for k, v in values.items() if k != "core_tests")
     warnings: list[str] = []
     if upstream:
-        for label, (soft, _hard, key) in BUDGETS.items():
+        for label, (soft, key) in BUDGETS.items():
             val = values[key]
             if val > soft:
                 warnings.append(f"{label} SLOC {val} > soft {soft}")
@@ -393,8 +521,8 @@ def run_arch(upstream: bool = False) -> int:
 # --- lint: cross-toolchain clang-tidy
 _TIDY_BRIDGE_CACHE: dict[str, list[str]] = {}
 
-def _c_files_from_db(cc_db: Path) -> tuple[str | None, list[Path]]:
-    root, compiler, files = ROOT.resolve(), None, []
+def _c_files_from_db(cc_db: Path) -> dict[Path, str | None]:
+    root, files = ROOT.resolve(), {}
     for item in json.loads(cc_db.read_text(encoding="utf-8")):
         raw = item.get("file", "")
         if not raw:
@@ -403,20 +531,22 @@ def _c_files_from_db(cc_db: Path) -> tuple[str | None, list[Path]]:
         path = (path if path.is_absolute() else Path(item.get("directory", str(ROOT))) / path).resolve()
         if path.suffix not in (".c", ".cpp") or not path.is_file() or root not in path.parents:
             continue
-        if compiler is None:
-            argv = item.get("arguments") or shlex.split(item.get("command", ""))
-            if argv:
-                launcher = Path(argv[0]).name in ("ccache", "sccache", "distcc")
-                compiler = argv[1] if launcher and len(argv) > 1 else argv[0]
         rel = path.relative_to(root).as_posix()
-        if rel.split("/", 1)[0] in SELF_DIRS:
-            files.append(path)
-    return compiler, sorted(set(files))
+        if rel.split("/", 1)[0] not in SELF_DIRS:
+            continue
+        argv = item.get("arguments") or shlex.split(item.get("command", ""))
+        compiler = None
+        if argv:
+            launcher = Path(argv[0]).name in ("ccache", "sccache", "distcc")
+            compiler = argv[1] if launcher and len(argv) > 1 else argv[0]
+        files[path] = compiler
+    return files
 
-def _tidy_bridge(compiler: str) -> list[str]:
-    """Cross-compiler bridge: --target triple plus target newlib/system include dirs."""
-    if compiler in _TIDY_BRIDGE_CACHE:
-        return _TIDY_BRIDGE_CACHE[compiler]
+def _tidy_bridge(compiler: str, language: str) -> list[str]:
+    """Cross-compiler bridge: --target triple plus target C/C++ system include dirs."""
+    key = f"{compiler}|{language}"
+    if key in _TIDY_BRIDGE_CACHE:
+        return _TIDY_BRIDGE_CACHE[key]
     args: list[str] = []
     exe = shutil.which(compiler)
     if exe:
@@ -425,8 +555,9 @@ def _tidy_bridge(compiler: str) -> list[str]:
             triple = "riscv32-" + triple[len("riscv-") :]  # Clang needs explicit XLEN
         if triple.startswith(("arm", "thumb", "riscv")):
             args.append(f"--extra-arg=--target={triple}")
-        res = subprocess.run([exe, "-E", "-x", "c", "-v", "/dev/null"], capture_output=True, text=True,
-                             env={**os.environ, "LC_ALL": "C"})
+        lang_flag = "c++" if language == "c++" else "c"
+        res = subprocess.run([exe, "-E", "-x", lang_flag, "-v", "/dev/null"],
+                             capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
         enabled = False
         for line in res.stderr.splitlines():
             if "#include <...> search starts here:" in line:
@@ -440,7 +571,7 @@ def _tidy_bridge(compiler: str) -> list[str]:
                     args.append(f"--extra-arg=-isystem{inc_dir}")
     elif "arm-none-eabi" in compiler:
         args.append("--extra-arg=--target=arm-none-eabi")
-    _TIDY_BRIDGE_CACHE[compiler] = args
+    _TIDY_BRIDGE_CACHE[key] = args
     return args
 
 def _tidy_one(clang_tidy: str, tidy_dir: Path, c_file: Path, werror: bool,
@@ -491,15 +622,16 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
             if rc != 0 or not cc_db.is_file():
                 print(f"ERROR: failed to generate compile_commands.json for '{preset.name}'", file=sys.stderr)
                 return 1
-        compiler, c_files = _c_files_from_db(cc_db)
+        c_files = _c_files_from_db(cc_db)
         is_cross = bool(_preset_cache(preset, "KEEL_BOARD") or _preset_cache(preset, "CMAKE_TOOLCHAIN_FILE"))
-        extra_args = _tidy_bridge(compiler) if (is_cross and compiler) else []
         cache_sig = tuple(sorted(
             (k, _preset_cache(preset, k)) for k in preset.cache
-            if k not in ("CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE", "KEEL_SANITIZER")
+            if k not in ("CMAKE_TOOLCHAIN_FILE", "KEEL_SANITIZER")
         ))
-        dedup = (compiler or "host", cache_sig)
-        for c_file in c_files:
+        for c_file, compiler in sorted(c_files.items()):
+            language = "c++" if c_file.suffix == ".cpp" else "c"
+            extra_args = _tidy_bridge(compiler, language) if (is_cross and compiler) else []
+            dedup = (compiler or "host", language, cache_sig)
             key = (*dedup, c_file)
             if key not in seen:
                 seen.add(key)
@@ -539,9 +671,23 @@ def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False,
     if not search_root.is_dir():
         print(f"ERROR: build directory not found: {search_root}", file=sys.stderr)
         return 1
-    su_files = sorted(search_root.rglob("*.su"))
+    excluded_dirs: set[Path] = set()
+    if preset_name is None:
+        for _preset in discover_presets():
+            if not _preset_cache(_preset, "KEEL_BOARD"):
+                excluded_dirs.add(_preset.binary_dir.resolve())
+    su_files = []
+    for su_path in sorted(search_root.rglob("*.su")):
+        resolved = su_path.resolve()
+        if any(ex in resolved.parents for ex in excluded_dirs):
+            continue
+        su_files.append(su_path)
     if not su_files:
-        print(f"No .su stack-usage files found under {search_root}. Build a GCC preset first.")
+        msg = f"No .su stack-usage files found under {search_root}. Build a GCC preset first."
+        if preset_name is not None or fail_dynamic:
+            print(f"ERROR: {msg}", file=sys.stderr)
+            return 1
+        print(msg)
         return 0
     grouped: dict[str, set[tuple[int, str, str]]] = {}
     for su_path in su_files:
@@ -574,9 +720,16 @@ def run_stack(preset_name: str | None, top_n: int, include_tests: bool = False,
     return 0
 
 def install_hooks() -> int:
-    hooks_dir = ROOT / ".git" / "hooks"
+    res = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], cwd=ROOT,
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        sys.stderr.write(res.stderr)
+        return res.returncode
+    hooks_dir = Path(res.stdout.strip())
+    if not hooks_dir.is_absolute():
+        hooks_dir = ROOT / hooks_dir
     if not hooks_dir.is_dir():
-        print("ERROR: .git/hooks directory not found", file=sys.stderr)
+        print(f"ERROR: {hooks_dir} directory not found", file=sys.stderr)
         return 1
     dst = hooks_dir / "pre-commit"
     shutil.copy2(ROOT / "tools" / "pre-commit", dst)
@@ -612,6 +765,9 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
             if rc != 0:
                 return rc
         if _preset_cache(preset, "KEEL_BOARD"):
+            rc = run_stack(preset.name, top_n=5, fail_dynamic=True)
+            if rc != 0:
+                return rc
             continue
         ctest_cmd = ["ctest", "--test-dir", str(preset.binary_dir), "--output-on-failure", "--timeout", "60"]
         rc = subprocess.run(ctest_cmd, cwd=ROOT).returncode
@@ -638,6 +794,7 @@ def main() -> int:
     p_arch = sub.add_parser("arch", help="Check include DAG/isolation and LOC budgets")
     p_arch.add_argument("--upstream", action="store_true",
                         help="Enforce upstream SLOC/file budgets and skeleton purity")
+    p_arch.add_argument("--staged", action="store_true", help="Scan staged git blobs")
     p_lint = sub.add_parser("lint", parents=[jobs], help="Run cross-toolchain clang-tidy")
     p_lint.add_argument("--preset", default=None, help="Lint a single preset")
     p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")
@@ -653,7 +810,7 @@ def main() -> int:
     args = parser.parse_args()
     dispatch = {
         "format": lambda: run_format(args.check, args.staged),
-        "arch": lambda: run_arch(args.upstream),
+        "arch": lambda: run_arch(args.upstream, args.staged),
         "lint": lambda: run_lint(args.preset, not args.no_werror, args.jobs),
         "all": run_all,
         "ci": lambda: run_ci(args.strict, args.jobs),

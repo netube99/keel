@@ -1,5 +1,6 @@
 #ifndef CORE_FW_INFO_H
 #define CORE_FW_INFO_H
+#include "core/types.h"
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C"

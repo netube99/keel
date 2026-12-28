@@ -3,6 +3,7 @@
 #include "tests/keel/host_port.h"
 #include <errno.h>
 #include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -61,17 +62,40 @@ void keel_wfi_from_irq_disabled(uint32_t saved_state)
 uint32_t keel_tick_ms(void)
 {
     struct timespec now = {0, 0};
-    static uint32_t start_ms; /* 0 marks the start not latched yet */
+    static _Atomic uint32_t g_start_ms = 0u;
+    static _Atomic int g_start_state = 0; /* 0=unlatched, 1=latching, 2=ready */
     uint64_t now_ms = 0u;
+    uint32_t start_ms = 0u;
+
     if (g_fake_mode)
     {
         return g_fake_ms;
     }
     (void)clock_gettime(CLOCK_MONOTONIC, &now);
     now_ms = ((uint64_t)now.tv_sec * 1000u) + ((uint64_t)now.tv_nsec / 1000000u);
-    if (start_ms == 0u)
+    int state = atomic_load_explicit(&g_start_state, memory_order_acquire);
+    if (state != 2)
     {
-        start_ms = (uint32_t)now_ms;
+        int expected = 0;
+        if (atomic_compare_exchange_strong_explicit(&g_start_state, &expected, 1,
+                                                    memory_order_acq_rel, memory_order_acquire))
+        {
+            atomic_store_explicit(&g_start_ms, (uint32_t)now_ms, memory_order_relaxed);
+            atomic_store_explicit(&g_start_state, 2, memory_order_release);
+            start_ms = (uint32_t)now_ms;
+        }
+        else
+        {
+            while (atomic_load_explicit(&g_start_state, memory_order_acquire) != 2)
+            {
+                (void)sched_yield();
+            }
+            start_ms = atomic_load_explicit(&g_start_ms, memory_order_relaxed);
+        }
+    }
+    else
+    {
+        start_ms = atomic_load_explicit(&g_start_ms, memory_order_relaxed);
     }
     return (uint32_t)now_ms - start_ms;
 }

@@ -1,5 +1,6 @@
 #ifndef CORE_PORT_H
 #define CORE_PORT_H
+#include "core/types.h"
 #include <stdbool.h>
 #include <stdint.h>
 #ifdef __cplusplus
@@ -12,7 +13,7 @@ extern "C"
  * Note: keel_irq_save() masks ALL interrupts (PRIMASK on Cortex-M, required for WFI & CM0+);
  * keep sections O(1) short and use native RTOS taskENTER_CRITICAL() (BASEPRI) in Zone B.
  */
-uint32_t keel_irq_save(void);
+KEEL_NODISCARD uint32_t keel_irq_save(void);
 void keel_irq_restore(uint32_t state);
 /* Caller is inside keel_irq_save: WFI while masked (prevents lost wakeups), then restore
  * saved_state; callers that retry must re-save before each iteration. */

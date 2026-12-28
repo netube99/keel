@@ -23,12 +23,17 @@ static demo_sensor_t g_sensor;
 
 static bool app_log_lock(void *ctx)
 {
+    if ((xPortIsInsideInterrupt() != pdFALSE) ||
+        (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING))
+    {
+        return false;
+    }
     return (xSemaphoreTake((SemaphoreHandle_t)ctx, portMAX_DELAY) == pdTRUE);
 }
 
 static void app_log_unlock(void *ctx)
 {
-    (void)xSemaphoreGive((SemaphoreHandle_t)ctx);
+    KEEL_ASSERT(xSemaphoreGive((SemaphoreHandle_t)ctx) == pdTRUE);
 }
 
 static void app_task(void *arg)
@@ -62,10 +67,18 @@ int main(void)
     const keel_fw_info_t *fw = keel_fw_info_get();
     keel_bsp_fault_info_t fault;
 
-    if ((keel_bsp_clock_init() != KEEL_OK) || (keel_bsp_diag_init() != KEEL_OK) ||
-        (keel_bsp_watchdog_init(APP_WATCHDOG_TIMEOUT_MS) != KEEL_OK))
+    keel_err_t init_err = keel_bsp_clock_init();
+    if (init_err == KEEL_OK)
     {
-        keel_bsp_fatal(KEEL_ERR_FAIL);
+        init_err = keel_bsp_diag_init();
+    }
+    if (init_err == KEEL_OK)
+    {
+        init_err = keel_bsp_watchdog_init(APP_WATCHDOG_TIMEOUT_MS);
+    }
+    if (init_err != KEEL_OK)
+    {
+        keel_bsp_fatal(init_err);
     }
 
     KEEL_LOG_I(APP_TAG, "boot %s/%s v%u.%u.%u (%s, reset=%s)", fw->target, fw->board,
@@ -79,9 +92,10 @@ int main(void)
                    (unsigned long)fault.line, keel_err_str(fault.err));
     }
 
-    if (demo_sensor_init(&g_sensor, bsp_demo_sensor_ops(), 2u) != KEEL_OK)
+    init_err = demo_sensor_init(&g_sensor, bsp_demo_sensor_ops(), NULL, 2u);
+    if (init_err != KEEL_OK)
     {
-        keel_bsp_fatal(KEEL_ERR_FAIL);
+        keel_bsp_fatal(init_err);
     }
 
     g_log_mutex = xSemaphoreCreateMutexStatic(&g_log_mutex_buf);

@@ -24,7 +24,8 @@ jobs:
             clang-format \
             clang-tidy \
             gcc-arm-none-eabi \
-            libnewlib-arm-none-eabi
+            libnewlib-arm-none-eabi \
+            qemu-system-arm
 
       - name: Verify upstream keel skeleton purity
         if: github.repository == 'netube99/keel'
@@ -32,3 +33,13 @@ jobs:
 
       - name: Run full strict keel CI gate
         run: python3 tools/check.py ci --strict
+
+      - name: Run QEMU boot -> app smoke test
+        run: |
+          set -e
+          (timeout 2s qemu-system-arm -M mps2-an386 -nographic -monitor none -serial stdio \
+            -kernel build/demo_boot/firmware.elf \
+            -device loader,file=build/demo_app/firmware.elf > /tmp/qemu_boot_app.log) || true
+          cat /tmp/qemu_boot_app.log
+          grep -q "boot demo_app/mps2_an386" /tmp/qemu_boot_app.log
+          grep -q "sample=2" /tmp/qemu_boot_app.log

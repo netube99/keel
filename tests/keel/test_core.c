@@ -178,6 +178,13 @@ static void test_ringbuf(void)
     TEST_ASSERT((keel_ringbuf_avail(&rb) == 0u) && (keel_ringbuf_free(&rb) == 8u));
     TEST_ASSERT((keel_ringbuf_write(&rb, msg, 0u) == 0u) &&
                 (keel_ringbuf_read(&rb, out, 0u) == 0u));
+    {
+        const uint8_t *empty_ptr = NULL;
+        size_t empty_len = keel_ringbuf_read_span(&rb, &empty_ptr);
+        TEST_ASSERT((empty_len == 0u) && (empty_ptr == NULL));
+        TEST_ASSERT((keel_ringbuf_read(&rb, NULL, empty_len) == 0u) &&
+                    (keel_ringbuf_write(&rb, empty_ptr, empty_len) == 0u));
+    }
     TEST_ASSERT(keel_ringbuf_write(&rb, msg, 5u) == 5u);
     TEST_ASSERT(keel_ringbuf_read(&rb, out, 5u) == 5u);
     TEST_ASSERT(keel_ringbuf_write(&rb, msg, 5u) == 5u);

@@ -31,13 +31,13 @@ static keel_err_t fake_read_raw(void *ctx, int32_t *out_raw)
 int main(void)
 {
     fake_sensor_ctx_t fake = {.busy_left = 0u, .result = KEEL_OK, .raw = 2530, .calls = 0u};
-    const demo_sensor_ops_t ops = {.read_raw = fake_read_raw, .ctx = &fake};
+    const demo_sensor_ops_t ops = {.read_raw = fake_read_raw};
     demo_sensor_t dev;
     int32_t val = 0;
 
-    TEST_ASSERT(demo_sensor_init(NULL, &ops, 2u) == KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(demo_sensor_init(&dev, NULL, 2u) == KEEL_ERR_INVALID_ARG);
-    TEST_ASSERT(demo_sensor_init(&dev, &ops, 2u) == KEEL_OK);
+    TEST_ASSERT(demo_sensor_init(NULL, &ops, &fake, 2u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(demo_sensor_init(&dev, NULL, &fake, 2u) == KEEL_ERR_INVALID_ARG);
+    TEST_ASSERT(demo_sensor_init(&dev, &ops, &fake, 2u) == KEEL_OK);
 
     /* Nominal read */
     TEST_ASSERT(demo_sensor_read_centi_c(&dev, &val) == KEEL_OK);

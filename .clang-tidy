@@ -11,7 +11,6 @@ Checks: >
   -clang-analyzer-optin.core.FixedAddressDereference,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   cert-dcl16-c,
-  cert-dcl37-c,
   cert-env33-c,
   cert-err34-c,
   cert-flp30-c,
@@ -22,7 +21,8 @@ Checks: >
   cert-sig30-c,
   readability-braces-around-statements,
   readability-identifier-naming,
-  readability-redundant-control-flow
+  readability-redundant-control-flow,
+  misc-no-recursion
 
 HeaderFilterRegex: '(^|/)(targets|middleware|core|drivers|bsp)/.*'
 
@@ -30,7 +30,7 @@ CheckOptions:
   - key: readability-identifier-naming.FunctionCase
     value: lower_case
   - key: readability-identifier-naming.FunctionIgnoredRegexp
-    value: '.*_(IRQ)?Handler$'
+    value: '.*_(IRQ)?Handler$|vApplication(GetIdleTaskMemory|GetTimerTaskMemory|StackOverflowHook)|SystemInit'
   - key: readability-identifier-naming.VariableCase
     value: lower_case
   - key: readability-identifier-naming.ParameterCase
@@ -53,4 +53,6 @@ CheckOptions:
     value: UPPER_CASE
   - key: readability-identifier-naming.MacroDefinitionCase
     value: UPPER_CASE
+  - key: readability-identifier-naming.MacroDefinitionIgnoredRegexp
+    value: '^(config|INCLUDE_|port|xPort|vPort|pvPort|ulPort|tsk)[A-Za-z0-9_]*$'
 ...

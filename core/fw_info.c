@@ -8,6 +8,10 @@ KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, target) == 12u, "target offset drift
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, board) == 28u, "board offset drifted");
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, git_hash) == 44u, "git_hash offset drifted");
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, build_type) == 56u, "build_type offset drifted");
+KEEL_STATIC_ASSERT(FW_META_VER_MAJOR <= UINT16_MAX, "FW_META_VER_MAJOR must fit uint16_t");
+KEEL_STATIC_ASSERT(FW_META_VER_MINOR <= UINT16_MAX, "FW_META_VER_MINOR must fit uint16_t");
+KEEL_STATIC_ASSERT(FW_META_VER_PATCH <= UINT16_MAX, "FW_META_VER_PATCH must fit uint16_t");
+KEEL_STATIC_ASSERT(FW_META_GIT_DIRTY <= 1u, "FW_META_GIT_DIRTY must be 0 or 1");
 KEEL_STATIC_ASSERT(sizeof(FW_META_TARGET) <= sizeof(((keel_fw_info_t *)0)->target),
                    "FW_META_TARGET must fit with NUL terminator");
 KEEL_STATIC_ASSERT(sizeof(FW_META_BOARD) <= sizeof(((keel_fw_info_t *)0)->board),

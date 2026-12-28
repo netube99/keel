@@ -113,8 +113,10 @@ SECTIONS
     *(.tm_clone_table)
     *(.jcr)
     . = ALIGN(4);
+#ifndef KEEL_LD_CUSTOM_RAMFUNC
     *(.ramfunc)
     *(.ramfunc*)
+#endif
     /* Anchor word keeps the data PT_LOAD non-empty even when boot has no initialized data. */
     LONG(0)
     . = ALIGN(32);
@@ -175,6 +177,10 @@ SECTIONS
 }
 
 /* Link-time invariants: vector alignment, fault blackbox, strong HardFault, stack bounds. */
+ASSERT(KEEL_VTOR_ALIGN >= 128, "KEEL_VTOR_ALIGN must be at least 128 B")
+ASSERT((KEEL_VTOR_ALIGN & (KEEL_VTOR_ALIGN - 1)) == 0, "KEEL_VTOR_ALIGN must be a power of two")
+ASSERT(SIZEOF(.isr_vector) <= KEEL_VTOR_ALIGN, "vector table exceeds KEEL_VTOR_ALIGN")
+ASSERT((_sidata & 3) == 0, "_sidata must be 4-byte aligned")
 ASSERT(((ORIGIN(FLASH) & (KEEL_VTOR_ALIGN - 1)) == 0) &&
        ((ADDR(.isr_vector) & (KEEL_VTOR_ALIGN - 1)) == 0), "vector table violates KEEL_VTOR_ALIGN")
 ASSERT(((LENGTH(RAM_FAULT) & (LENGTH(RAM_FAULT) - 1)) == 0) &&

@@ -19,3 +19,12 @@ void bsp_rtt_log_sink(const char *data, size_t len, const void *ctx)
 
     (void)SEGGER_RTT_Write(0u, data, (unsigned)len);
 }
+
+void bsp_rtt_emergency_write(const char *data, size_t len)
+{
+    if ((data == NULL) || (len == 0u))
+    {
+        return;
+    }
+    (void)SEGGER_RTT_WriteNoLock(0u, data, (unsigned)len);
+}
