@@ -247,6 +247,11 @@ foreach(_btgt keel_mcu keel_board ${_keel_rtos_lib})
     target_link_libraries(${_btgt} PRIVATE project_base_stack_limit)
 endforeach()
 
+set(_keel_noheap_lib "")
+if(TARGET keel_newlib_noheap)
+    set(_keel_noheap_lib keel_newlib_noheap)
+endif()
+
 add_executable(firmware "${KEEL_TARGET_DIR}/main.c" ${KEEL_TARGET_SRCS})
 if(COMMAND keel_target_configure)
     keel_target_configure()
@@ -259,6 +264,7 @@ target_link_libraries(firmware
         keel_drivers
         keel_mcu
         ${_keel_rtos_lib}
+        ${_keel_noheap_lib}
         ${KEEL_BOARD_LINK_LIBS}
         ${KEEL_TARGET_LIBS}
         keel_core

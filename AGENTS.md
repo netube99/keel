@@ -17,7 +17,11 @@ Every change must satisfy **both** anchors simultaneously; never trade one off a
 
 **Conflict & Boundary Escalation**: When **1A** and **1B** collide, a budget ceiling blocks clean code, or a root-cause fix requires editing `AGENTS.md` or upstream Tier 0/1 infrastructure, **stop instead of shipping a workaround** — surface the trade-off, propose the root-cause/subtraction fix, and wait for maintainer approval.
 
-## 2. Ownership & Scope-Specific Governance (Subordinate to §1)
+## 2. Ownership & Governance (Subordinate to §1)
+
+- **Light Process, Evidence-Led Challenge**: Default to fast, single-pass work on routine and Tier 2 tasks. On irreversible boundaries (Tier 0/1 contracts, `AGENTS.md`, safety, or §1 conflicts), pair with an independent, unprimed challenge decided by verifiable code, specs, or physics — never consensus; escalate unresolved trade-offs to the maintainer.
+- **Consequence-Gated Review**: Report only verifiable defects (compile/link/runtime/safety hazards, undisclosed irreversible trade-offs, or concrete architectural/readability harm); bare rule citations without real engineering consequence are invalid. Suppress speculative ergonomics and checklists (explicit minimal boilerplate is intentional); without a concrete defect, output zero findings and leave baselines untouched.
+- **Guardrails Over Compliance Theater**: Never distort clean, readable code to satisfy a rule. When a real defect escapes or a rule blocks a cleaner design (or breeds `NOLINT` clutter), stop and propose simplifying, fixing, or deleting the rule per §1 — never silently edit `AGENTS.md`, out-of-scope Tier 0/1 infra, or unchanged contract docs. Enforce deterministic checks in compilers/linkers/`check.py` first, layer docs second, `AGENTS.md` last (`one-in-one-out`).
 
 ### Downstream Product Repos (Copy-and-Own from Release Tag)
 *After forking into a product repo, remove the Upstream subsection below and record your product's MCU targets, safety envelope, and hardware/protocol docs here.*
@@ -26,11 +30,8 @@ Every change must satisfy **both** anchors simultaneously; never trade one off a
 3. **Tier 2 (Uncapped Product Zone)**: `bsp/bsp_*.h`, `bsp/mcu/<chip>/`, `bsp/boards/`, `drivers/`, `middleware/`, `targets/`, `tests/product/` (`check.py arch` enforces DAG/isolation without hard SLOC caps).
 
 ### Upstream `keel` Skeleton Only (Remove After Downstream Fork)
-- **Asymmetric Change Policy**: Be **skeptical of additions** (new APIs, abstractions, glue, or hooks require a reproducible defect or concrete active-preset need; never unilaterally raise `arch --upstream` SLOC/file ceilings) and **welcoming of root-cause decoupling & net subtraction** (defects, tightened contracts/asserts, pruning dead platform branches, delegating closed enumerations). Treat Soft Warn as a consolidation trigger; never game budgets via obfuscation, stripping comments/tests, or offloading into `demo_*` (escalate via §1 if clarity or approved gates require a budget decision).
-- **Document & Infra Authority**: Never silently edit `AGENTS.md` or modify Tier 0/1 infra during routine board/demo work without approval (update contract docs only when their contract changes or requested) — **actively propose edits** when a rule-reality mismatch surfaces.
+- **Asymmetric Change Policy**: Be **skeptical of additions** (new APIs, abstractions, glue, or hooks require a reproducible defect or concrete active-preset need) and **welcoming of root-cause decoupling & net subtraction** (defects, tightened contracts/asserts, pruning dead platform branches, delegating closed enumerations). Treat `arch --upstream` SLOC/file warnings as consolidation signals, never as a reason to obfuscate code, strip helpful comments/tests, or offload into `demo_*`.
 - **Disposable `demo_*`**: Downstream products must be able to `git rm -r` all `demo_*` paths with zero infrastructure edits.
-- **Defect-Gated Review Discipline**: Reviews of Tier 0/1 infrastructure must report only verifiable compile/link failures, runtime/safety defects, or §1B invariant violations. Suppress speculative ergonomics, premature generalization, and synthetic checklists; explicit minimal boilerplate is an intentional trade-off for readability, not a defect. If no concrete defect exists, report zero findings and keep the baseline frozen.
-- **Constitution Hygiene**: Enforce deterministic rules via compilers, linkers, or `tools/check.py` first, layer docs second, and root prose last; never append single-incident patches — keep `AGENTS.md` concise (one-in-one-out).
 
 ## 3. Progressive Disclosure Map (Read Before Editing)
 
@@ -56,4 +57,4 @@ python3 tools/check.py ci [--strict]           # Full -Werror build matrix, ctes
 ```
 
 - Passing `check.py ci` (plus `arch --upstream` upstream) is a mandatory floor, not proof of sound design; report any `SKIP`ped presets explicitly (`ci --strict` for full-matrix claims) and distinguish compile/host-test checks from on-target hardware verification.
-- **Commit format (Conventional Commits 1.0.0)**: Use `<type>(<scope>): <concise summary>` (`feat`, `fix`, `refactor`, `perf`, `test`, `build`, `ci`, `docs`, `chore`; optional `!` for breaking changes; scopes follow layers/subsystems such as `core`, `bsp`, `rtos`, `drivers`, `build`, `tools`, `tests`, `docs`, `arch`; no trailing period). For non-trivial changes, leave a blank line, list concise per-module bullets explaining **what & why**, and finish with a `Verification:` / `验证：` section recording actual gates run, any `SKIP`s, and host/QEMU vs on-target hardware coverage.
+- **Commit format**: Conventional Commits 1.0.0 with layer/subsystem scope. Non-trivial commits add per-module **what & why** bullets and a `Verification:` / `验证：` section (gates run, any `SKIP`s, host/QEMU vs on-target hardware coverage).

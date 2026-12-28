@@ -50,10 +50,9 @@ void vApplicationGetIdleTaskMemory(StaticTask_t **out_tcb_buf, StackType_t **out
 }
 
 #if (configCHECK_FOR_STACK_OVERFLOW > 0)
-/* Reason: FreeRTOS stack-overflow hook ABI name and non-const char * prototype */
+/* Reason: FreeRTOS stack-overflow ABI hook symbol name */
 /* NOLINTNEXTLINE(readability-identifier-naming) */
-void vApplicationStackOverflowHook(TaskHandle_t task,
-                                   char *task_name) /* NOLINT(readability-non-const-parameter) */
+void vApplicationStackOverflowHook(TaskHandle_t task, char *task_name)
 {
     KEEL_UNUSED(task);
     KEEL_UNUSED(task_name);

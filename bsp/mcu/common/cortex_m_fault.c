@@ -154,7 +154,7 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
     fault_reset_forever();
 }
 
-/* Reason: shared Cortex-M fault prologue; reset MSP only when it left [_sstack+256, _estack] so
+/* Reason: shared Cortex-M fault prologue; reset MSP only when it left [_sstack+512, _estack] so
    an overflowed or corrupted stack cannot Lockup NMI or HardFault before saving the record. */
 static __attribute__((naked)) KEEL_USED void cortex_m_exc_entry(void)
 {
@@ -174,7 +174,7 @@ static __attribute__((naked)) KEEL_USED void cortex_m_exc_entry(void)
                    "b    2f\n"
                    "1:   mrs  r0, msp\n"
                    "2:   mrs  r2, msp\n"
-                   "ldr  r3, =_sstack + 256\n"
+                   "ldr  r3, =_sstack + 512\n"
                    "cmp  r2, r3\n"
                    "blo  3f\n"
                    "ldr  r3, =_estack\n"

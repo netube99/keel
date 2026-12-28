@@ -21,8 +21,8 @@ static_assert(std::is_standard_layout_v<keel_ringbuf_t> &&
               "keel_ringbuf_t must stay plain C-compatible fields");
 static_assert(sizeof(keel_ringbuf_t) == (sizeof(uint8_t *) + (3u * sizeof(std::size_t))),
               "keel_ringbuf_t layout must match C17");
-static constexpr int k_array_probe[7] = {0, 1, 2, 3, 4, 5, 6};
-static_assert(KEEL_ARRAY_SIZE(k_array_probe) == 7u, "KEEL_ARRAY_SIZE must count arrays in C++17");
+static constexpr int g_array_probe[7] = {0, 1, 2, 3, 4, 5, 6};
+static_assert(KEEL_ARRAY_SIZE(g_array_probe) == 7u, "KEEL_ARRAY_SIZE must count arrays in C++17");
 int main()
 {
     static const uint8_t vector[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};

@@ -5,7 +5,7 @@
 #include <sys/stat.h>
 
 /* Reason: fixed newlib-nano no-heap syscall ABI stubs for embedded targets */
-/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming,readability-non-const-parameter) */
+/* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
 void _exit(int status);
 int _close(int fd);
 int _fstat(int fd, struct stat *st);
@@ -76,4 +76,4 @@ int _write(int fd, char *ptr, int len)
     KEEL_UNUSED(ptr);
     return len;
 }
-/* NOLINTEND(cert-dcl37-c,readability-identifier-naming,readability-non-const-parameter) */
+/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */

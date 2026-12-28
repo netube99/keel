@@ -51,7 +51,7 @@ static void test_log_sink(const char *data, size_t len, const void *ctx)
 {
     test_log_cap_t *cap = (test_log_cap_t *)(uintptr_t)ctx;
     TEST_ASSERT((cap != NULL) && ((cap->len + len) < sizeof(cap->buf)));
-    (void)memcpy(&cap->buf[cap->len], data, len);
+    memcpy(&cap->buf[cap->len], data, len);
     cap->len += len;
     cap->buf[cap->len] = '\0';
     cap->calls++;
@@ -73,7 +73,7 @@ static void test_log_expect(test_log_cap_t *cap, const char *prefix, const char 
     char expected[256];
     (void)snprintf(expected, sizeof(expected), "%s%s%s\r\n", prefix, head, payload);
     TEST_ASSERT((cap->calls == 1u) && (strcmp(cap->buf, expected) == 0));
-    (void)memset(cap, 0, sizeof(*cap));
+    memset(cap, 0, sizeof(*cap));
 }
 static void test_basics(void)
 {
@@ -155,7 +155,7 @@ static void test_ringbuf(void)
     TEST_ASSERT(keel_ringbuf_write(&rb, msg, 5u) == 5u);
     TEST_ASSERT(keel_ringbuf_read(&rb, out, 3u) == 3u);
     TEST_ASSERT((keel_ringbuf_write_span(&rb, &wptr) == 3u) && (wptr == &storage[5]));
-    (void)memcpy(wptr, span3, sizeof(span3));
+    memcpy(wptr, span3, sizeof(span3));
     keel_ringbuf_write_commit(&rb, 3u);
     TEST_ASSERT((keel_ringbuf_write_span(&rb, &wptr) == 3u) && (wptr == &storage[0]));
     wptr[0] = 0xDDu;
@@ -244,11 +244,11 @@ static void test_log(void)
     test_log_expect(&cap, prefix, "[E][t] ", "pre=%q");
     raw_log(KEEL_LOG_LEVEL_ERROR, "t", "wide=%ls tail=%d", L"wide", 7);
     test_log_expect(&cap, prefix, "[E][t] ", "wide=%ls");
-    (void)memset(long_msg, 'A', sizeof(long_msg) - 1u); /* last byte stays NUL */
+    memset(long_msg, 'A', sizeof(long_msg) - 1u); /* last byte stays NUL */
     KEEL_LOG_E("tag", "%s", long_msg);
     TEST_ASSERT((cap.calls == 1u) && (cap.len == 128u) && (cap.buf[125] == '~') &&
                 (cap.buf[126] == '\r') && (cap.buf[127] == '\n'));
-    (void)memset(&cap, 0, sizeof(cap));
+    memset(&cap, 0, sizeof(cap));
     keel_log_set_lock(test_log_lock_cb, test_log_unlock_cb, NULL);
     KEEL_LOG_E("lk", "locked");
     test_log_expect(&cap, prefix, "[E][lk] ", "locked");

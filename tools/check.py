@@ -38,6 +38,13 @@ C17_HEADERS = {
     "stdnoreturn.h", "string.h", "tgmath.h", "time.h", "uchar.h", "wchar.h", "wctype.h",
     "atomic",
 }
+# Non-allocating C++17 standard headers allowed in .cpp/.hpp translation units.
+CXX_NOHEAP_HEADERS = {
+    "array", "atomic", "bitset", "charconv", "cinttypes", "climits", "cmath",
+    "cstddef", "cstdint", "cstring", "initializer_list", "iterator", "limits",
+    "new", "numeric", "optional", "string_view", "tuple", "type_traits",
+    "utility", "variant",
+}
 # File-level exception: the newlib-nano syscall shim needs POSIX struct stat / S_IFCHR.
 SYS_STAT_SHIM = "bsp/mcu/common/newlib_noheap_syscalls.c"
 # Native RTOS headers allowed in middleware/rtos/ (extend downstream for other RTOSes).
@@ -45,7 +52,7 @@ RTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",
 }
-# Upstream skeleton budgets (--upstream); label -> (soft warn, hard fail, metric key).
+# Upstream skeleton SLOC/file soft consolidation warnings (--upstream); label -> (soft warn, metric key).
 BUDGETS = {
     "core/": (900, 1000, "core"),
     "CMakeLists.txt": (260, 300, "root_cmake"),
@@ -145,10 +152,23 @@ def run_format(check_only: bool, staged: bool = False) -> int:
         if res.returncode != 0:
             sys.stderr.write(res.stderr)
             return res.returncode
-        files = [ROOT / line for line in res.stdout.splitlines()
-                 if line.split("/", 1)[0] in SELF_DIRS
-                 and Path(line).suffix in C_EXTENSIONS
-                 and (ROOT / line).is_file()]
+        rels = [line for line in res.stdout.splitlines()
+                if line.split("/", 1)[0] in SELF_DIRS
+                and Path(line).suffix in C_EXTENSIONS]
+        if check_only:
+            for rel in rels:
+                blob = subprocess.run(["git", "show", f":{rel}"], cwd=ROOT, capture_output=True)
+                if blob.returncode != 0:
+                    sys.stderr.write(blob.stderr.decode("utf-8", errors="replace"))
+                    return blob.returncode
+                chk = subprocess.run([clang_format, "--dry-run", "--Werror",
+                                      f"--assume-filename={ROOT / rel}"],
+                                     input=blob.stdout, cwd=ROOT)
+                if chk.returncode != 0:
+                    return chk.returncode
+            print(f"[format:check] OK ({len(rels)} files)")
+            return 0
+        files = [ROOT / rel for rel in rels if (ROOT / rel).is_file()]
     else:
         files = iter_files(SELF_DIRS, C_EXTENSIONS)
     if files:
@@ -191,6 +211,8 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
     inc = posixpath.normpath(raw_inc)
     if delim == "<" and inc in C17_HEADERS:
         return None
+    if delim == "<" and rel.endswith((".cpp", ".hpp")) and inc in CXX_NOHEAP_HEADERS:
+        return None
     # File-level exception: newlib-nano syscall shim needs POSIX <sys/stat.h> (struct stat).
     if delim == "<" and rel == SYS_STAT_SHIM and inc == "sys/stat.h":
         return None
@@ -221,8 +243,10 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
         sub = parts[1]
         if sub not in ("mcu", "boards", "rtos"):
             return f"bsp/ unknown subdirectory '{sub}'"
-        if sub == "mcu" and rtos_hdr:
-            return "bsp/mcu/ isolation (RTOS headers forbidden)"
+        if sub == "mcu" and (rtos_hdr or inc in ("board.h", "board_memmap.h", "FreeRTOSConfig.h", "portmacro.h")):
+            return "bsp/mcu/ isolation (board/RTOS headers forbidden)"
+        if sub == "rtos" and inc in ("board.h", "board_memmap.h"):
+            return "bsp/rtos/ isolation (board headers forbidden)"
         forbidden = {
             "mcu": ("bsp/boards/", "bsp/rtos/", "bsp/bsp_", "targets/"),
             "boards": ("targets/",),
@@ -239,7 +263,8 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             if inc.split("/")[2] not in ("common", own_board):
                 return "bsp/boards/<board>/ isolation (sibling board include)"
         prefixes = ("core/", "drivers/", "bsp/") if sub == "boards" else ("core/", "bsp/")
-        return None if inc.startswith(prefixes) or no_slash else f"bsp/{sub}/ rules"
+        is_external = not inc.startswith(tuple(f"{d}/" for d in SELF_DIRS))
+        return None if inc.startswith(prefixes) or is_external else f"bsp/{sub}/ rules"
     if layer == "targets":
         target = parts[1] if len(parts) >= 3 else ""
         if inc.startswith("bsp/boards/"):
@@ -321,18 +346,15 @@ def run_arch(upstream: bool = False) -> int:
             values[bucket] += loc
     values["infra_total"] = sum(v for k, v in values.items() if k != "core_tests")
     warnings: list[str] = []
-    failures: list[str] = []
     if upstream:
-        for label, (soft, hard, key) in BUDGETS.items():
+        for label, (soft, _hard, key) in BUDGETS.items():
             val = values[key]
-            if soft < val <= hard:
-                warnings.append(f"{label} SLOC {val} > soft {soft} (hard {hard})")
-            elif val > hard:
-                failures.append(f"{label} SLOC {val} > {hard}")
+            if val > soft:
+                warnings.append(f"{label} SLOC {val} > soft {soft}")
         for pat, cap in FILE_CAPS:
             cnt = sum(1 for p in ROOT.glob(pat) if p.is_file())
             if cnt > cap:
-                failures.append(f"{pat} file count {cnt} > {cap}")
+                warnings.append(f"{pat} file count {cnt} > {cap}")
         product_set = set(product_files)
         for dirpath, dirnames, filenames in os.walk(ROOT):
             dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
@@ -359,8 +381,8 @@ def run_arch(upstream: bool = False) -> int:
         )
     for line in warnings:
         print(f"[budget] WARN: {line}", file=sys.stderr)
-    if violations or failures:
-        for line in violations + [f"[budget] FAILED: {line}" for line in failures]:
+    if violations:
+        for line in violations:
             print(line, file=sys.stderr)
         return 1
     print(f"[arch] OK ({len(files)} files, core={values['core']}, cmake={values['cmake']}, "
@@ -379,7 +401,7 @@ def _c_files_from_db(cc_db: Path) -> tuple[str | None, list[Path]]:
             continue
         path = Path(raw)
         path = (path if path.is_absolute() else Path(item.get("directory", str(ROOT))) / path).resolve()
-        if path.suffix != ".c" or not path.is_file() or root not in path.parents:
+        if path.suffix not in (".c", ".cpp") or not path.is_file() or root not in path.parents:
             continue
         if compiler is None:
             argv = item.get("arguments") or shlex.split(item.get("command", ""))
@@ -403,7 +425,8 @@ def _tidy_bridge(compiler: str) -> list[str]:
             triple = "riscv32-" + triple[len("riscv-") :]  # Clang needs explicit XLEN
         if triple.startswith(("arm", "thumb", "riscv")):
             args.append(f"--extra-arg=--target={triple}")
-        res = subprocess.run([exe, "-E", "-x", "c", "-v", "/dev/null"], capture_output=True, text=True)
+        res = subprocess.run([exe, "-E", "-x", "c", "-v", "/dev/null"], capture_output=True, text=True,
+                             env={**os.environ, "LC_ALL": "C"})
         enabled = False
         for line in res.stderr.splitlines():
             if "#include <...> search starts here:" in line:

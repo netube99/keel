@@ -182,7 +182,7 @@ ASSERT(((LENGTH(RAM_FAULT) & (LENGTH(RAM_FAULT) - 1)) == 0) &&
        ".ram_fault must be naturally aligned to its power-of-two size")
 ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
 ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
-ASSERT(_Min_Stack_Size >= 384, "_Min_Stack_Size must be at least 384 B for fault stack recovery")
+ASSERT(_Min_Stack_Size >= 640, "_Min_Stack_Size must be at least 640 B for fault stack recovery")
 ASSERT(_estack <= (ORIGIN(RAM) + LENGTH(RAM)), "._stack overflows usable RAM")
 ASSERT(((ORIGIN(RAM) + LENGTH(RAM)) <= ORIGIN(RAM_FAULT)) ||
        ((ORIGIN(RAM_FAULT) + LENGTH(RAM_FAULT)) <= ORIGIN(RAM)),
