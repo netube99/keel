@@ -24,7 +24,7 @@ Read this before adding or modifying files under `bsp/mcu/`, `bsp/boards/`, `bsp
 - **Mandatory linker invariants**:
   1. Keep `.fw_info` and `.note.gnu.build-id` in Flash; declare explicit `PHDRS` (`text` R|X, `data` R|W). Anchor `.data` with a zero word and 32 B end alignment so no-data images still emit a non-empty RW segment; bind `(NOLOAD)` sections (`.noinit`, `.bss`, `._stack`, `.ram_fault`) to `:NONE`. `keel_mcu_add_cortex_m()` enables `-Wl,--orphan-handling=warn` (escalated by `--fatal-warnings`), paired with `cortex_m_sections.ld.inc`, so unmapped vendor sections fail the link immediately. `cortex_m_sections.ld.inc` also provides `KEEL_LD_EXTRA_PHDRS_INC`, `KEEL_LD_CUSTOM_RAMFUNC` (when a board section owns `.ramfunc*`), and `KEEL_LD_EXTRA_SECTIONS_INC` before `.ram_fault` for board/vendor `NOLOAD` sections bound to `:NONE`.
   2. Export `_sram_start`/`_sram_end`; place `._stack (NOLOAD)` at the **bottom** of usable RAM so stack overflow faults before corrupting `.bss`/`.data`; pin 64-byte-aligned `.ram_fault (NOLOAD)` at the **top** of physical SRAM.
-  3. Enforce invariants with `.ld ASSERT(...)`: strong `HardFault_Handler`, `.ram_fault` natural alignment/non-empty, vector-table alignment, `_Min_Stack_Size >= 640` matching `cortex_m_fault.c`'s 512 B fault-stack rescue reserve.
+  3. Enforce invariants with `.ld ASSERT(...)`: strong `HardFault_Handler`, `.ram_fault` natural alignment/non-empty, vector-table alignment, `_Min_Stack_Size >= 640`, and `_fault_stack_floor == _sstack + 512 <= _estack` matching `cortex_m_fault.c`'s fault-stack rescue reserve.
 
 ## 4. Fault Safety & RTOS Integration (`bsp/rtos/`)
 

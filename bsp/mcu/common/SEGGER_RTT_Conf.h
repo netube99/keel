@@ -37,7 +37,11 @@
 #define SEGGER_RTT_MODE_DEFAULT             SEGGER_RTT_MODE_NO_BLOCK_SKIP
 #endif
 /* On ARMv7-M/7E-M/8-M Mainline, use monotonically clamped BASEPRI_MAX (never weakens an outer stricter
- * BASEPRI) with compiler memory clobbers. ARMv6-M uses vendor PRIMASK locking.
+ * BASEPRI) with compiler memory clobbers. ISB+DSB after both BASEPRI writes ensure the mask update
+ * is observed before subsequent memory accesses and match the FreeRTOS ARM_CM4F/CM7
+ * vPortRaiseBASEPRI barrier order. Boards on Cortex-M7 r0p1 that need Erratum 837070's
+ * CPSID/CPSIE wrapper can override SEGGER_RTT_LOCK/UNLOCK in segger_rtt_board_cfg.h.
+ * ARMv6-M uses vendor PRIMASK locking.
  *
  * NOTE: SEGGER_RTT_MAX_INTERRUPT_PRIORITY is a left-shifted hardware NVIC priority byte
  * (prio << (8 - __NVIC_PRIO_BITS)), matching SEGGER defaults (0x20U = prio 2 on 4-bit NVIC).

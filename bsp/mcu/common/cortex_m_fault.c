@@ -148,13 +148,16 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
         pc = frame[6];
         psr = frame[7];
     }
+    /* Must stay after frame capture: when entry rescues MSP to _estack, a board emergency
+     * hook may consume the old stack region that held the exception frame. */
     fault_enter_emergency();
     fault_record_store(fault_type, pc, lr, psr, (uint32_t)addr, 0u, (int32_t)KEEL_ERR_FAIL, true);
     fault_reset_forever();
 }
 
-/* Reason: shared Cortex-M fault prologue; reset MSP only when it left [_sstack+512, _estack] so
-   an overflowed or corrupted stack cannot Lockup NMI or HardFault before saving the record. */
+/* Reason: shared Cortex-M fault prologue; reset MSP only when it left [_fault_stack_floor, _estack]
+   so an overflowed or corrupted stack cannot Lockup NMI or HardFault before saving the record.
+   The linker defines _fault_stack_floor = _sstack + 512 and asserts min stack >= 640. */
 static __attribute__((naked)) KEEL_USED void cortex_m_exc_entry(void)
 {
     __asm volatile("cpsid i\n"
@@ -173,7 +176,7 @@ static __attribute__((naked)) KEEL_USED void cortex_m_exc_entry(void)
                    "b    2f\n"
                    "1:   mrs  r0, msp\n"
                    "2:   mrs  r2, msp\n"
-                   "ldr  r3, =_sstack + 512\n"
+                   "ldr  r3, =_fault_stack_floor\n"
                    "cmp  r2, r3\n"
                    "blo  3f\n"
                    "ldr  r3, =_estack\n"

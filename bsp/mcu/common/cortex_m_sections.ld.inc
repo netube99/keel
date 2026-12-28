@@ -96,6 +96,8 @@ SECTIONS
     . = ALIGN(8);
     _estack = .;
   } >RAM :NONE
+  /* Fault entry switches MSP here when the active MSP has too little headroom left. */
+  _fault_stack_floor = _sstack + 512;
   .noinit (NOLOAD) :
   {
     . = ALIGN(4);
@@ -189,6 +191,7 @@ ASSERT(((LENGTH(RAM_FAULT) & (LENGTH(RAM_FAULT) - 1)) == 0) &&
 ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
 ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
 ASSERT(_Min_Stack_Size >= 640, "_Min_Stack_Size must be at least 640 B for fault stack recovery")
+ASSERT(_fault_stack_floor <= _estack, "fault rescue floor must stay inside the configured stack")
 ASSERT(_estack <= (ORIGIN(RAM) + LENGTH(RAM)), "._stack overflows usable RAM")
 ASSERT(((ORIGIN(RAM) + LENGTH(RAM)) <= ORIGIN(RAM_FAULT)) ||
        ((ORIGIN(RAM_FAULT) + LENGTH(RAM_FAULT)) <= ORIGIN(RAM)),
