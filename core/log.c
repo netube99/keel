@@ -67,13 +67,14 @@ static void log_put_num(log_buf_t *out, unsigned long val, unsigned int base, bo
                         size_t width, bool zero_pad, char sign_ch)
 {
     char digits[24];
-    const char *hex = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    const char *digit_set =
+        (base == 16u) ? (upper ? "0123456789ABCDEF" : "0123456789abcdef") : "0123456789";
     size_t len = 0u;
 
     for (; (len < (sizeof(digits) - 1u)) && ((val > 0ul) || (len == 0u)); len++)
     {
         unsigned long d = (base == 16u) ? (val & 15ul) : (val % 10ul);
-        digits[len] = ((base == 16u) && (d >= 10ul)) ? hex[d] : (char)('0' + (int)d);
+        digits[len] = digit_set[d];
         val = (base == 16u) ? (val >> 4u) : (val / 10ul);
     }
 
