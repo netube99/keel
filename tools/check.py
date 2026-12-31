@@ -50,7 +50,7 @@ CXX_NOHEAP_HEADERS = {
 }
 # File-level exception: the newlib-nano syscall shim needs POSIX struct stat / S_IFCHR.
 SYS_STAT_SHIM = "bsp/mcu/common/newlib_noheap_syscalls.c"
-# Native RTOS headers allowed in middleware/rtos/ (extend downstream for other RTOSes).
+# Native RTOS headers allowed in middleware/rtos/.
 RTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",

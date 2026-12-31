@@ -54,7 +54,7 @@ python3 tools/check.py install-hooks          # Install git pre-commit hook (for
 
 ## Starting a Real Product from `keel`
 
-> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** using `git clone --recursive --branch v0.1.1 --depth 1 https://github.com/netube99/keel.git` (the GitHub release tarball does **not** include git submodules; if you extract a tarball you must populate `third_party/` separately), then re-initialize your product repo after the recursive clone so submodule contents are present. Every product can then trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
+> **Recommended baseline**: Start downstream product repositories from a **versioned release tag** using `git clone --recursive --branch v0.1.1 --depth 1 https://github.com/netube99/keel.git`, then re-initialize your product repo after the recursive clone so submodule contents are present. Every product can then trace back to an exact `keel` release version. Note that `keel`'s own version (`CMakeLists.txt`) is independent of your firmware versions — each target owns its own `KEEL_TARGET_VERSION` in `targets/<app>/target.cmake`.
 
 1. **Add your board & MCU port**: Create `bsp/mcu/<mcu>/` and `bsp/boards/<board>/` (`board_memmap.h` + `board.ld.S`) following [bsp/README.md](bsp/README.md).
 2. **Adapt platform infrastructure in place**: Once you copy a release tag, you own every file and may modify any layer in place. `tools/check.py arch` enforces the include DAG/isolation in your copy; `--upstream` is only for upstream `keel` CI purity.

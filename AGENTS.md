@@ -6,6 +6,7 @@
 - `core/`, `drivers/`, `middleware/` (`middleware/rtos/` is native-RTOS Zone B), `bsp/`, `targets/`, `tests/`, `tools/check.py`
 - No global HAL/OSAL wrapper or built-in bootloader/OTA protocol; `bsp/` owns hardware and native RTOS access.
 - Static allocation only; compiler/linker physics (`.ld ASSERT`, `--wrap`, `-Werror=stack-usage`) take precedence over script checks.
+- Upstream `keel` contains only framework code common to nearly all targets, plus a small `demo_*` reference. Do not specially adapt it for downstream-specific problems, but keep the framework itself generally adaptable.
 
 ## Commands
 ```bash
@@ -16,4 +17,4 @@ python3 tools/check.py format --check
 python3 tools/check.py ci --strict
 ```
 
-`python3 tools/check.py arch --upstream` only checks that this tree is still the upstream skeleton. Upstream keel CI may run it. A downstream product tree fails it as soon as it adds a non-`demo_*` board, MCU, or target; that failure is expected. Do not widen `tools/check.py` allowlists to make `--upstream` pass. Product trees run `arch` without `--upstream`.
+`python3 tools/check.py arch --upstream` checks that this tree is still the upstream skeleton; only upstream CI should run it. A product tree fails it by adding a non-`demo_*` board, MCU, or target—do not widen `tools/check.py` allowlists to make that pass.

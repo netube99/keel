@@ -63,6 +63,8 @@
 
 #define configUSE_CO_ROUTINES                   0
 #define configUSE_TIMERS                        0
+#define configUSE_EVENT_GROUPS                  0
+#define configUSE_STREAM_BUFFERS                0
 
 #ifndef INCLUDE_vTaskPrioritySet
 #define INCLUDE_vTaskPrioritySet                0

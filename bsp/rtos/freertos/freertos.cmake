@@ -20,10 +20,8 @@ function(keel_freertos_add_port)
     endif()
 
     add_library(freertos_kernel STATIC
-        ${_freertos_src_dir}/event_groups.c
         ${_freertos_src_dir}/list.c
         ${_freertos_src_dir}/queue.c
-        ${_freertos_src_dir}/stream_buffer.c
         ${_freertos_src_dir}/tasks.c
         ${ARG_SRCS}
     )
