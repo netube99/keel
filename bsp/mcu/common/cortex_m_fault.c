@@ -135,11 +135,17 @@ KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t f
     frame_valid = (addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
                   (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u);
 #if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
-    if ((fault_type == (uint32_t)KEEL_BSP_FAULT_EXCEPTION) &&
-        ((SCB->CFSR & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk | SCB_CFSR_MLSPERR_Msk |
-                       SCB_CFSR_LSPERR_Msk)) != 0u))
     {
-        frame_valid = false;
+        uint32_t stack_err = SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk;
+
+#if defined(__FPU_USED) && (__FPU_USED == 1U)
+        /* Lazy FP stack bits are absent from core_cm3.h and meaningless without an FPU. */
+        stack_err |= SCB_CFSR_MLSPERR_Msk | SCB_CFSR_LSPERR_Msk;
+#endif
+        if ((fault_type == (uint32_t)KEEL_BSP_FAULT_EXCEPTION) && ((SCB->CFSR & stack_err) != 0u))
+        {
+            frame_valid = false;
+        }
     }
 #endif
     if (frame_valid)

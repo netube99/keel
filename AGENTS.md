@@ -11,7 +11,9 @@
 ```bash
 cmake --preset <host_preset> && cmake --build --preset <host_preset>
 ctest --test-dir build/<host_preset> --output-on-failure
-python3 tools/check.py arch --upstream
+python3 tools/check.py arch
 python3 tools/check.py format --check
 python3 tools/check.py ci --strict
 ```
+
+`python3 tools/check.py arch --upstream` only checks that this tree is still the upstream skeleton. Upstream keel CI may run it. A downstream product tree fails it as soon as it adds a non-`demo_*` board, MCU, or target; that failure is expected. Do not widen `tools/check.py` allowlists to make `--upstream` pass. Product trees run `arch` without `--upstream`.
