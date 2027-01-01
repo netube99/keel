@@ -2,6 +2,7 @@
 """Self-tests for tools/check.py arch/format helper logic (no build artifacts needed)."""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -73,6 +74,66 @@ class CheckHelperTests(unittest.TestCase):
         text = 'const char *s = R"x\n/* not a comment */\n)x";\n#include "core/err.h"\n'
         stripped = check._strip_comments(text)
         self.assertIn('#include "core/err.h"', stripped)
+
+    def test_fw_info_linker_assert_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "sections.ld.inc").write_text(
+                'ASSERT(SIZEOF(.fw_info) == 64, ".fw_info")\n', encoding="utf-8"
+            )
+            for name, text in (("quote", '#include "sections.ld.inc"\n'),
+                               ("angle", '#include <sections.ld.inc>\n')):
+                path = tmp_root / f"{name}.ld.S"
+                path.write_text(text, encoding="utf-8")
+                self.assertTrue(check._ld_template_has_fw_info_assert(path))
+            cases = (
+                ("missing", '/* ASSERT(SIZEOF(.fw_info) == 64, "x") */\n', False),
+                ("wrong_size", 'ASSERT(SIZEOF(.fw_info) == 128, "x")\n', False),
+            )
+            for name, text, expected in cases:
+                with self.subTest(name=name):
+                    path = tmp_root / f"{name}.ld.S"
+                    path.write_text(text, encoding="utf-8")
+                    self.assertEqual(check._ld_template_has_fw_info_assert(path), expected)
+
+    def test_dependency_direction_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "CMakeLists.txt").write_text("# tools/foo.py\n", encoding="utf-8")
+            (root / "cmake").mkdir()
+            (root / "cmake" / "x.cmake").write_text(
+                "set(Y \"mytools/foo\")\n"
+                "set(Z \"my-tools/bar\")\n"
+                "# line tools/foo\n"
+                "#[[ tools/foo ]]\n"
+                "#[=[ tools/foo ]=]\n"
+                "set(C \"keep # tools/foo\")\n",
+                encoding="utf-8",
+            )
+            old_root = check.ROOT
+            try:
+                check.ROOT = root
+                violations = check._dependency_violations()
+                self.assertEqual(len(violations), 1)
+                self.assertIn("cmake/x.cmake:6:", violations[0])
+            finally:
+                check.ROOT = old_root
+
+    def test_baseline_version_scan(self):
+        good = (
+            '# project(keel VERSION 9.9.9)\n'
+            'set(KEEL_BASELINE_VERSION "v1.2.3") # synced\n'
+            'project(keel VERSION 1.2.3 LANGUAGES C ASM)\n'
+        )
+        self.assertEqual(check._baseline_violations(good), [])
+        mismatch = 'set(KEEL_BASELINE_VERSION "v1.2.3")\nproject(keel VERSION 1.2.4)\n'
+        violations = check._baseline_violations(mismatch)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("1.2.4", violations[0])
+        missing = "project(keel VERSION 1.2.3)\n"
+        self.assertTrue(any("missing" in v for v in check._baseline_violations(missing)))
+        bad_format = 'set(KEEL_BASELINE_VERSION "1.2.3")\nproject(keel VERSION 1.2.3)\n'
+        self.assertTrue(any("upstream tag" in v for v in check._baseline_violations(bad_format)))
 
 
 if __name__ == "__main__":

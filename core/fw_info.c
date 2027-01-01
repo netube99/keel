@@ -2,8 +2,19 @@
 #include "core/types.h"
 #include "fw_meta_gen.h"
 #include <stddef.h>
+
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && \
+    (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#error "keel_fw_info_t ABI requires little-endian byte order"
+#endif
 KEEL_STATIC_ASSERT(sizeof(keel_fw_info_t) == KEEL_FW_INFO_SIZE,
                    "keel_fw_info_t must remain exactly 64 bytes");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, magic) == 0u, "magic offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, ver_major) == 4u, "ver_major offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, ver_minor) == 6u, "ver_minor offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, ver_patch) == 8u, "ver_patch offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, git_dirty) == 10u, "git_dirty offset drifted");
+KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, reserved) == 11u, "reserved offset drifted");
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, target) == 12u, "target offset drifted");
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, board) == 28u, "board offset drifted");
 KEEL_STATIC_ASSERT(offsetof(keel_fw_info_t, git_hash) == 44u, "git_hash offset drifted");

@@ -182,6 +182,7 @@ SECTIONS
 ASSERT(KEEL_VTOR_ALIGN >= 128, "KEEL_VTOR_ALIGN must be at least 128 B")
 ASSERT((KEEL_VTOR_ALIGN & (KEEL_VTOR_ALIGN - 1)) == 0, "KEEL_VTOR_ALIGN must be a power of two")
 ASSERT(SIZEOF(.isr_vector) <= KEEL_VTOR_ALIGN, "vector table exceeds KEEL_VTOR_ALIGN")
+ASSERT(SIZEOF(.fw_info) == 64, ".fw_info must be exactly 64 bytes")
 ASSERT((_sidata & 3) == 0, "_sidata must be 4-byte aligned")
 ASSERT(((ORIGIN(FLASH) & (KEEL_VTOR_ALIGN - 1)) == 0) &&
        ((ADDR(.isr_vector) & (KEEL_VTOR_ALIGN - 1)) == 0), "vector table violates KEEL_VTOR_ALIGN")

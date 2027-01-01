@@ -8,7 +8,8 @@ extern "C"
 #endif
 #define KEEL_FW_INFO_MAGIC 0x4C45454Bu /* raw bytes "KEEL" (little-endian storage) */
 #define KEEL_FW_INFO_SIZE 64u
-/* Build-time identity card in .fw_info: fixed 64 B, zero padding, no build timestamp. */
+/* Frozen 64 B little-endian identity card in .fw_info: zero padding, no build timestamp.
+ * Do not grow/reorder or reuse reserved; product/OTA metadata belongs in a signed image header. */
 typedef struct
 {
     uint32_t magic;

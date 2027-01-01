@@ -7,6 +7,9 @@ set(KEEL_TARGET_DIAG "" CACHE STRING "Optional diagnostic channel override (rtt,
 set(KEEL_SANITIZER "none" CACHE STRING "Host sanitizer mode: none, asan, or tsan")
 option(KEEL_HOST_FREERTOS "Include FreeRTOS POSIX port in host test builds" OFF)
 
+# Upstream keel release tag this tree is based on; update only when syncing upstream.
+set(KEEL_BASELINE_VERSION "v0.1.1")
+
 project(keel VERSION 0.1.1 LANGUAGES C ASM)
 add_library(keel_platform_flags INTERFACE)
 

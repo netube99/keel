@@ -175,7 +175,7 @@ def run_format(check_only: bool, staged: bool = False) -> int:
     print(f"[format:{'check' if check_only else 'in-place'}] OK ({len(files)} files)")
     return 0
 
-# --- arch: include DAG + demo isolation + LOC budgets
+# --- arch: include DAG + demo isolation + build-input checks
 def _strip_comments(text: str) -> str:
     # Join C line continuations first; literal #include scan only (macro includes not covered).
     text = text.replace("\\\r\n", "").replace("\\\n", "")
@@ -434,6 +434,77 @@ def _arch_sources(staged: bool) -> list[tuple[str, str]]:
             out.append((rel, blob.stdout.decode("utf-8", errors="replace")))
     return out
 
+CMAKE_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|#\[(=*)\[.*?\]\1\]|#[^\n]*', re.DOTALL)
+LD_INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
+FW_INFO_LD_ASSERT_RE = re.compile(r"ASSERT\s*\(\s*SIZEOF\s*\(\s*\.fw_info\s*\)\s*==\s*64\s*,")
+TOOL_PATH_RE = re.compile(r"(?<![A-Za-z0-9_.-])tools/")
+BUILD_INPUT_EXTS = {".c", ".h", ".cpp", ".hpp", ".cmake", ".txt", ".json", ".ld", ".S", ".s", ".inc"}
+BUILD_INPUT_DIRS = ("cmake", "core", "drivers", "middleware", "bsp", "targets")
+BASELINE_RE = re.compile(r'(?m)^[ \t]*set\([ \t]*KEEL_BASELINE_VERSION[ \t]+"([^"]+)"[ \t]*\)[ \t]*$')
+PROJECT_VERSION_RE = re.compile(r"(?m)^[ \t]*project\([ \t]*keel[ \t]+VERSION[ \t]+([^\s)]+)")
+
+def _strip_cmake_comments(text: str) -> str:
+    return CMAKE_COMMENT_RE.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else "\n" * m.group(0).count("\n"),
+        text,
+    )
+
+def _ld_template_has_fw_info_assert(path: Path, seen: set[Path] | None = None) -> bool:
+    if seen is None:
+        seen = set()
+    path = path.resolve()
+    if path in seen or not path.is_file():
+        return False
+    seen.add(path)
+    text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+    if FW_INFO_LD_ASSERT_RE.search(text):
+        return True
+    for include in LD_INCLUDE_RE.findall(text):
+        for candidate in (path.parent / include, ROOT / include):
+            if _ld_template_has_fw_info_assert(candidate, seen):
+                return True
+    return False
+
+def _dependency_violations() -> list[str]:
+    """Firmware build inputs must not depend on tools/ scripts."""
+    paths = [ROOT / "CMakeLists.txt", ROOT / "CMakePresets.json"]
+    for directory in BUILD_INPUT_DIRS:
+        base = ROOT / directory
+        if base.is_dir():
+            paths.extend(p for p in sorted(base.rglob("*"))
+                         if p.is_file() and p.suffix in BUILD_INPUT_EXTS)
+    violations: list[str] = []
+    for path in paths:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if path.suffix in {".c", ".h", ".cpp", ".hpp", ".ld", ".S", ".s", ".inc"}:
+            text = _strip_comments(text)
+        elif path.suffix in {".cmake", ".txt"}:
+            text = _strip_cmake_comments(text)
+        for match in TOOL_PATH_RE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            violations.append(f"{rel}:{line}: build input must not reference tool path '{match.group(0)}'")
+    return violations
+
+def _baseline_violations(cmake_text: str) -> list[str]:
+    text = _strip_cmake_comments(cmake_text)
+    baseline_match = BASELINE_RE.search(text)
+    project_match = PROJECT_VERSION_RE.search(text)
+    if not baseline_match:
+        return ['[upstream] missing set(KEEL_BASELINE_VERSION "vX.Y.Z") in CMakeLists.txt']
+    baseline = baseline_match.group(1)
+    violations: list[str] = []
+    if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", baseline):
+        violations.append("[upstream] KEEL_BASELINE_VERSION must be an upstream tag vMAJOR.MINOR.PATCH")
+    actual = project_match.group(1) if project_match else "(missing)"
+    if not project_match or ("v" + actual) != baseline:
+        violations.append(
+            f"[upstream] KEEL_BASELINE_VERSION '{baseline}' must match project(keel VERSION {actual}) in CMakeLists.txt"
+        )
+    return violations
+
 def run_arch(upstream: bool = False, staged: bool = False) -> int:
     files = iter_files(SELF_DIRS, ARCH_EXTENSIONS)
     violations: list[str] = []
@@ -444,12 +515,20 @@ def run_arch(upstream: bool = False, staged: bool = False) -> int:
             reason = _include_violation(rel, match.group(2), match.group(1))
             if reason:
                 violations.append(f"{rel}: include '{match.group(2)}' not permitted by {reason}")
-    if upstream:
-        for rel in _repo_files():
-            if not _upstream_allowed(rel):
-                violations.append(
-                    f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
-                )
+    if not staged:
+        for ld_path in sorted((ROOT / "bsp" / "boards").glob("demo_*/board.ld.S")):
+            if not _ld_template_has_fw_info_assert(ld_path):
+                rel = ld_path.relative_to(ROOT).as_posix()
+                violations.append(f"{rel}: linker template missing ASSERT(SIZEOF(.fw_info) == 64)")
+        violations.extend(_dependency_violations())
+        if upstream:
+            cmake_text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8", errors="replace")
+            violations.extend(_baseline_violations(cmake_text))
+            for rel in _repo_files():
+                if not _upstream_allowed(rel):
+                    violations.append(
+                        f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
+                    )
     if violations:
         for line in violations:
             print(line, file=sys.stderr)
@@ -733,7 +812,7 @@ def main() -> int:
     p_arch = sub.add_parser("arch", help="Check include DAG/isolation and upstream purity")
     p_arch.add_argument("--upstream", action="store_true",
                         help="Enforce upstream skeleton purity (no non-demo product files)")
-    p_arch.add_argument("--staged", action="store_true", help="Scan staged git blobs")
+    p_arch.add_argument("--staged", action="store_true", help="Scan staged include DAG only (pre-commit fast path)")
     p_lint = sub.add_parser("lint", parents=[jobs], help="Run cross-toolchain clang-tidy")
     p_lint.add_argument("--preset", default=None, help="Lint a single preset")
     p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")
